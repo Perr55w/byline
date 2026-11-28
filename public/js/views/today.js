@@ -588,7 +588,7 @@ function sysLine(sys) {
   return bits.length ? html`<p class="td-sys">${bits.map((b, i) => html`${i ? ' · ' : ''}${b}`)}</p>` : '';
 }
 
-function deskTile(t, s, sys = null) {
+function deskTile(t, s) {
   const awaiting = t.awaiting || [];
   const groups = [];
   for (const d of awaiting) {
@@ -617,7 +617,7 @@ function deskTile(t, s, sys = null) {
       <ul class="td-list">${out.slice(0, 3).map(o => html`<li><a class="td-row" href="#/people"><span class="td-row-title">${stripName(o.name)} · ${String(o.purpose || '').replace(/_/g, ' ')}</span><span class="td-row-meta">${statusTag(o.status)}</span></a></li>`)}</ul>` : ''}
     ${fu.length ? html`<h3 class="td-label td-desk-label">${plural(fu.length, 'follow-up')} due</h3>
       <ul class="td-list td-list--fu">${fu.slice(0, 2).map(f => html`<li><a class="td-row" href="#/person/${f.id}"><span class="td-row-title">${stripName(f.name)}${isDemoName(f.name) ? html` <span class="tag tag--demo" title="Fictional sample data">Demo</span>` : ''}</span><span class="td-row-meta"><span>${f.next_step}</span><span class="${f.next_date < today ? 'td-overdue' : ''}"><time datetime="${f.next_date}">${f.next_date < today ? 'overdue since ' : 'due '}${fmtDay(f.next_date)}</time></span></span></a></li>`)}</ul>` : ''}
-    ${sysLine(sys)}
+    <div data-sys-notices></div>
   </section>`;
 }
 
@@ -711,12 +711,11 @@ export async function render(view) {
     api.get(`/stories?days=${t.window_days || 7}&limit=200`).catch(() => []),
     api.get('/map').catch(() => null),
     api.get('/slots/next').catch(() => null),
-    sysNotices(),
     ...months.map(m => api.get(`/calendar?month=${m}`).catch(() => ({})))
-  ]).then(([stories, map, slot, sys, ...cals]) => {
+  ]).then(([stories, map, slot, ...cals]) => {
     // the calendar for today's month first (its unplanned tray is the one we report)
     cals.sort((a, b) => (a.month === month(today) ? -1 : b.month === month(today) ? 1 : 0));
-    return { stories, map, slot, cals, sys };
+    return { stories, map, slot, cals };
   });
 
   const T = t.threshold;
@@ -775,7 +774,7 @@ export async function render(view) {
     ['weather', (d) => weatherTile(d.stories, t, weights)],
     ['map', (d) => mapTile(d.map, t)],
     ['week', (d) => weekTile(weekModel(t, settings, d.cals, d.slot), t, T, suggestion(items, T, d.cals, t))],
-    ['desk', (d) => deskTile(t, s, d.sys)],
+    ['desk', () => deskTile(t, s)],
     ...(pick.rest.length ? [['rest', () => restTile(pick.rest, T)]] : [])
   ];
   const ctl = choreographer(el, t, later.map(([k]) => k));
@@ -789,6 +788,13 @@ export async function render(view) {
   };
   // the shell fires byline:routed when this page swaps in; a re-render (after a run) plays a short entrance itself
   const onRouted = (e) => { if (e.detail?.page === view || e.detail?.page?.contains?.(el)) go(false); };
+  // quiet notices (writing suggestions, Byline updates) fill in once the page has settled; the update check runs git
+  // on the server, so it never shares the swap with the tiles
+  setTimeout(() => (window.requestIdleCallback || ((f) => setTimeout(f, 50)))(() => sysNotices().then((sys) => {
+    const box = el.querySelector('[data-sys-notices]');
+    if (box && el.isConnected) box.outerHTML = String(sysLine(sys)) || '';
+    else if (el.isConnected && (sys.updates || sys.suggestions)) { const once = new MutationObserver(() => { const b = el.querySelector('[data-sys-notices]'); if (b) { once.disconnect(); b.outerHTML = String(sysLine(sys)) || ''; } }); once.observe(el, { childList: true, subtree: true }); setTimeout(() => once.disconnect(), 10000); }
+  }), { timeout: 3000 }), 2600);
   if (view.classList.contains('current')) go(true);
   else { document.addEventListener('byline:routed', onRouted); setTimeout(() => { if (!started && view.classList.contains('current')) go(true); }, 2500); }
 }

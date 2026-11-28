@@ -123,6 +123,13 @@ export async function render(view, ctx = {}) {
     return v;
   };
 
+  const whenNear = (sel, fn) => {
+    const t = el.querySelector(sel); if (!t) return;
+    const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f, 200));
+    if (!('IntersectionObserver' in window)) { idle(() => fn()); return; }
+    const io2 = new IntersectionObserver((ens) => { if (ens.some(e => e.isIntersecting)) { io2.disconnect(); idle(() => fn()); } }, { rootMargin: '600px 0px' });
+    io2.observe(t);
+  };
   // Suggestions (preference learning, local only). Painted from /api/learn/suggestions once on the page.
   let sug = null, sugErr = null;
   const VIS = { chart: 'verified chart', card: 'text card', diagram: 'diagram' };
@@ -493,8 +500,10 @@ export async function render(view, ctx = {}) {
       if (i === 4) { checkOllama(); loadCmpStories(); }
     }
     paintSecurity();
-    if (upd || updErr) paintUpdates(); else loadUpdates();
-    if (sug || sugErr) paintSuggestions(); else loadSuggestions();
+    // Suggestions and Updates load when they come near the screen (the update check runs git on the server), never
+    // inside the tab change.
+    if (upd || updErr) paintUpdates(); else whenNear('[data-updates]', loadUpdates);
+    if (sug || sugErr) paintSuggestions(); else whenNear('[data-suggestions]', loadSuggestions);
     spy();
     markClipped();
   })();
