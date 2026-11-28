@@ -72,9 +72,10 @@ export function restoreDb(backupDir, data = dataDir()) {
 export function performRollback(state, reason, { repo = repoDir(), data = dataDir() } = {}) {
   const p = state.pending;
   gitSync(['reset', '--hard', p.from_sha], repo);
-  let dbRestored = false, keptAt = null;
-  if (p.backup_dir && dbSchemaVersion(data) > (p.schema_before ?? 0)) { keptAt = restoreDb(p.backup_dir, data); dbRestored = true; }
-  const e = recordOutcome(state, { kind: 'rollback', outcome: 'rolled_back', from: p.to_sha, to: p.from_sha, reason, db_restored: dbRestored, db_kept_at: keptAt, automatic: !p.manual });
+  let dbRestored = false, keptAt = null, restoreError = null;
+  try { if (p.backup_dir && dbSchemaVersion(data) > (p.schema_before ?? 0)) { keptAt = restoreDb(p.backup_dir, data); dbRestored = true; } }
+  catch (err) { restoreError = err.message; } // the code is back either way; say so rather than loop on it
+  const e = recordOutcome(state, { kind: 'rollback', outcome: 'rolled_back', from: p.to_sha, to: p.from_sha, reason, db_restored: dbRestored, db_kept_at: keptAt, automatic: !p.manual, ...(restoreError ? { db_restore_error: restoreError } : {}) });
   state.pending = null;
   writeState(state, data);
   return e;
