@@ -326,11 +326,11 @@ async function stageDraft(ctx) {
   const s = getSettings();
   // Roundup when two qualifying stories share a topic (a meaningful connection), otherwise a short post.
   const linked = items.slice(1).find(i => (i.topics || []).some(t => (top.topics || []).includes(t)));
-  const format = linked ? 'roundup' : 'long';
+  const format = linked ? 'roundup' : s.writing_profile?.length === 'short' ? 'short' : 'long';
   const linkedData = linked ? loadStory(linked.story_id) : null;
   const others = linkedData ? [linkedData.story] : [];
   const sections = await ai.draft({ story, stories: others, articles: linkedData ? [...articles, ...linkedData.articles] : articles, claims, format, angle: 'tradeoff', notes: [], experiences: [], profile: s.writing_profile, channel: 'linkedin' });
-  const visual = generateVisual(story, claims, articles);
+  const visual = generateVisual(story, claims, articles, s.default_visual);
   const id = createDraft({ auto_key: autoKey, story_id: story.id, channel: 'linkedin', format, angle: 'tradeoff', title: story.title, sections, image_id: visual.id,
     source_ids: articles.map(a => a.id), meta: { linked_story_ids: others.map(o => o.id), visual_kind: visual.kind, generated_by: ai.name } });
   run('UPDATE briefs SET draft_id = ? WHERE id = ?', id, brief.id);

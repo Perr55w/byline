@@ -205,7 +205,21 @@ export const MIGRATIONS = [
       CREATE INDEX IF NOT EXISTS idx_drafts_planned ON drafts(channel, planned_date);
       CREATE INDEX IF NOT EXISTS idx_runs_date ON runs(run_date, trigger);`);
   } },
-  { version: 3, name: 'full-text search index (FTS5 trigram)', up: (d) => buildFts(d) }
+  { version: 3, name: 'full-text search index (FTS5 trigram)', up: (d) => buildFts(d) },
+  { version: 4, name: 'preference learning: signals, suggestions, learn_log', up: (d) => {
+    d.exec(`CREATE TABLE IF NOT EXISTS signals (
+        id INTEGER PRIMARY KEY, kind TEXT NOT NULL, draft_id INTEGER, story_id INTEGER, topic TEXT, source_id INTEGER,
+        value TEXT, metrics_json TEXT DEFAULT '{}', created_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS idx_signals_kind ON signals(kind, created_at);
+      CREATE INDEX IF NOT EXISTS idx_signals_draft ON signals(draft_id);
+      CREATE TABLE IF NOT EXISTS suggestions (
+        id INTEGER PRIMARY KEY, key TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', title TEXT, evidence TEXT,
+        change_json TEXT NOT NULL, before_json TEXT, confidence REAL, created_at TEXT, decided_at TEXT, undone_at TEXT);
+      CREATE INDEX IF NOT EXISTS idx_suggestions_status ON suggestions(status, key);
+      CREATE TABLE IF NOT EXISTS learn_log (
+        id INTEGER PRIMARY KEY, suggestion_id INTEGER, action TEXT NOT NULL, setting TEXT, path_json TEXT,
+        before_json TEXT, after_json TEXT, created_at TEXT);`);
+  } }
 ];
 
 export function schemaVersion(d = db) {

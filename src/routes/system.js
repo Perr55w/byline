@@ -1,7 +1,8 @@
-// System routes: one-click updates and the delivery self-test.
+// System routes: one-click updates, the delivery self-test, and preference-learning suggestions.
 import * as updater from '../updater.js';
 import { sendTest } from '../delivery.js';
 import { browserOriginAllowed } from '../origin.js';
+import * as learn from '../learn.js';
 
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 // Updates change the code that runs: the request must come from Byline's own page (an allowed Origin is required,
@@ -26,4 +27,11 @@ export function registerSystem(route) {
     const channel = ['email', 'push', 'both'].includes(body?.channel) ? body.channel : 'both';
     return sendTest({ channel });
   });
+
+  // ----- preference learning (local only): suggestions are never applied without the owner pressing Apply -----
+  route('GET', '/api/learn/suggestions', () => learn.suggestionsView());
+  route('POST', '/api/learn/analyze', () => ({ ...learn.runAnalysis(), ...learn.suggestionsView() }));
+  route('POST', '/api/learn/suggestions/:id/apply', ({ params }) => { learn.applySuggestion(Number(params.id)); return learn.suggestionsView(); });
+  route('POST', '/api/learn/suggestions/:id/ignore', ({ params }) => { learn.ignoreSuggestion(Number(params.id)); return learn.suggestionsView(); });
+  route('POST', '/api/learn/suggestions/:id/undo', ({ params }) => { learn.undoSuggestion(Number(params.id)); return learn.suggestionsView(); });
 }

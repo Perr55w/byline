@@ -9,6 +9,7 @@ import { ollamaStatus, ollamaHost, makeOllama } from '../ai/ollama.js';
 const hasModel = (models = [], m) => models.includes(m) || models.includes(`${m}:latest`) || (!m.includes(':') && models.some(x => x.startsWith(`${m}:`)));
 import { ttsStatus, speak, chunk, VOICE } from '../tts.js';
 import { briefScript } from '../delivery.js';
+import { recordStory } from '../learn.js';
 import { runDaily, submitUrl, ingestItem, clusterArticles, rankStories, evergreenDraft, todayIn, STAGES } from '../pipeline.js';
 import { loadStory, loadEmployers, storyPreferences, createDraft } from '../store.js';
 import { getProvider, providerStatus } from '../ai/index.js';
@@ -326,11 +327,14 @@ export function registerContent(route) {
     if (!['useful', 'repetitive', 'low_quality', 'off_topic'].includes(body.kind)) throw bad('Unknown feedback kind');
     const st = loadStory(params.id);
     run('INSERT INTO feedback(story_id, kind, topics, source_ids, created_at) VALUES(?,?,?,?,?)', params.id, body.kind, JSON.stringify(st.story.topics), JSON.stringify([...new Set(st.articles.map(a => a.source_id))]), now());
+    recordStory(st.story.id, body.kind === 'useful' ? 'useful' : 'dismissed', st.story.topics || [], st.articles.map(a => a.source_id));
     rankStories({ days: 30 });
     return { preferences: storyPreferences() };
   });
   route('POST', '/api/stories/:id/save', ({ params, body }) => {
     run('INSERT INTO saved(story_id, collection, note, created_at) VALUES(?,?,?,?) ON CONFLICT(story_id, collection) DO UPDATE SET note = excluded.note', params.id, need(body.collection, 'Collection required'), body.note || '', now());
+    const sv = loadStory(params.id);
+    if (sv) recordStory(sv.story.id, 'saved', sv.story.topics || [], sv.articles.map(a => a.source_id));
     return all('SELECT * FROM saved WHERE story_id = ?', params.id);
   });
   route('DELETE', '/api/saved/:id', ({ params }) => { run('DELETE FROM saved WHERE id = ?', params.id); return { ok: true }; });
@@ -340,7 +344,7 @@ export function registerContent(route) {
     if (!data) throw bad('Story not found', 404);
     const channel = body.channel || 'linkedin', format = body.format || ({ instagram: 'carousel', video: 'explainer' }[channel] || 'short');
     const sections = await getProvider().draft({ ...data, format, angle: body.angle || 'tradeoff', notes: [], experiences: [], profile: getSettings().writing_profile, channel });
-    const visual = channel === 'video' ? null : generateVisual(data.story, data.claims, data.articles);
+    const visual = channel === 'video' ? null : generateVisual(data.story, data.claims, data.articles, getSettings().default_visual);
     const id = createDraft({ story_id: data.story.id, campaign_id: body.campaign_id || null, channel, format, angle: body.angle || 'tradeoff', title: data.story.title, sections,
       image_id: visual?.id ?? null, source_ids: data.articles.map(a => a.id), meta: channel === 'video' ? { orientation: 'vertical', audience: '', purpose: '', platform: 'Instagram Reels', length: 26 } : {} });
     return { draft_id: id };

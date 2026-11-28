@@ -574,12 +574,16 @@ function reviewLabel(s, awaiting) {
 }
 
 // Waiting on you: drafts in review first, then open drafts, outreach drafts, follow-ups due (all /api/today data).
-// Quiet system notices for the desk tile: Byline updates available (Settings → Updates).
+// Quiet system notices for the desk tile: writing suggestions (Settings → Suggestions) and Byline updates (Settings → Updates).
 function sysNotices() {
-  return api.get('/update/status').then(u => ({ updates: u && u.git && u.repo && !u.pending ? u.behind || 0 : 0 })).catch(() => ({ updates: 0 }));
+  return Promise.all([
+    api.get('/update/status').then(u => (u && u.git && u.repo && !u.pending ? u.behind || 0 : 0)).catch(() => 0),
+    api.get('/learn/suggestions').then(x => x?.open?.length || 0).catch(() => 0)
+  ]).then(([updates, suggestions]) => ({ updates, suggestions }));
 }
 function sysLine(sys) {
   const bits = [];
+  if (sys?.suggestions) bits.push(html`<a href="#/settings/sg-suggestions"><span class="td-sys-badge">${sys.suggestions}</span> writing ${sys.suggestions === 1 ? 'suggestion' : 'suggestions'}</a>`);
   if (sys?.updates) bits.push(html`<a href="#/settings/sg-updates">${plural(sys.updates, 'Byline update')} available</a>`);
   return bits.length ? html`<p class="td-sys">${bits.map((b, i) => html`${i ? ' · ' : ''}${b}`)}</p>` : '';
 }

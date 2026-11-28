@@ -10,6 +10,10 @@ import { publishers } from '../publishers/index.js';
 import { sentences, truncate } from '../text.js';
 import { hashFile } from '../blurhash.js';
 import { safeFetch } from '../net.js';
+import { recordDraftEdit, recordRegenerate, recordVisual } from '../learn.js';
+
+// Image origin → visual style, for preference learning (src/learn.js).
+const STYLE_OF_ORIGIN = { chart: 'chart', illustration: 'card', diagram: 'diagram', upload: 'upload', sourced: 'import' };
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
@@ -142,7 +146,12 @@ export function registerDrafts(route) {
     const patch = Object.fromEntries(Object.entries(body).filter(([k]) => allowed.includes(k)));
     if (body.status && ['draft', 'archived', 'in_review'].includes(body.status)) patch.status = body.status;
     if (body.status === 'draft') { run('UPDATE drafts SET approved_hash = NULL, approved_at = NULL WHERE id = ?', params.id); }
+    const prev = 'image_id' in patch ? loadDraft(params.id) : null;
     saveDraft(params.id, patch, body.note || 'edit');
+    if (prev && patch.image_id && patch.image_id !== prev.image_id) {
+      const im = get('SELECT origin FROM images WHERE id = ?', patch.image_id);
+      recordVisual(prev, STYLE_OF_ORIGIN[im?.origin] || 'library', STYLE_OF_ORIGIN[prev.image?.origin] || null);
+    }
     return fullDraft(params.id);
   });
   route('DELETE', '/api/drafts/:id', ({ params }) => { run('DELETE FROM drafts WHERE id = ?', params.id); return { ok: true }; });
@@ -160,6 +169,8 @@ export function registerDrafts(route) {
       if (section.locked) throw bad('That section is locked. Unlock it to rewrite.');
       const text = await ai.rewriteSection({ section, sections: d.sections, ...ctx, angle: body.angle || d.angle, seed, notes, profile: getSettings().writing_profile });
       saveDraft(d.id, { sections: d.sections.map(s => s.id === section.id ? { ...s, text } : s), meta }, `rewrite ${section.label}`);
+      snapshot(d.id, 'regenerated'); // the generated baseline that preference learning compares the approved text with
+      recordRegenerate(d, { scope: 'section', section_kind: section.kind, angle: body.angle || d.angle });
     } else {
       const format = body.format || d.format, angle = body.angle || d.angle;
       const linked = (d.meta?.linked_story_ids || []).map(id => loadStory(id)?.story).filter(Boolean);
@@ -167,6 +178,8 @@ export function registerDrafts(route) {
       // Video scenes keep their assigned media.
       const freshWithMedia = fresh.map(s => { const old = d.sections.find(o => o.id === s.id); return old?.media_id ? { ...s, media_id: old.media_id } : s; });
       saveDraft(d.id, { sections: mergeLocked(d.sections, freshWithMedia), format, angle, meta }, 'regenerate');
+      snapshot(d.id, 'regenerated');
+      recordRegenerate(d, { scope: 'whole', format, angle });
     }
     return fullDraft(d.id);
   });
@@ -184,6 +197,7 @@ export function registerDrafts(route) {
     if (d.blocking) throw bad(`Resolve ${d.blocking} blocking flag(s) first (placeholders or private notes).`);
     if (d.channel === 'linkedin' && !d.image_id && !body.no_image) throw bad('No image attached. Attach one or confirm posting without an image.');
     run("UPDATE drafts SET status = 'approved', approved_hash = ?, approved_at = ? WHERE id = ?", d.current_hash, now(), d.id);
+    recordDraftEdit(loadDraft(d.id), 'approve');
     return fullDraft(d.id);
   });
   route('POST', '/api/drafts/:id/unapprove', ({ params }) => { run("UPDATE drafts SET status = 'in_review', approved_hash = NULL, approved_at = NULL WHERE id = ?", params.id); return fullDraft(params.id); });
@@ -214,12 +228,14 @@ export function registerDrafts(route) {
     if (!pub?.status().available) throw bad(`Direct publishing to ${d.channel} is not connected. ${pub?.status().note || ''} Use Copy/Download, post manually, then “Mark as published”.`);
     const r = await pub.publish({ text: finalText(d), hasImage: !!d.image_id });
     run("UPDATE drafts SET status = 'published', published_at = ?, publish_ref = ? WHERE id = ?", now(), r.ref, d.id);
+    recordDraftEdit(loadDraft(d.id), 'publish');
     return fullDraft(d.id);
   });
   route('POST', '/api/drafts/:id/mark-published', ({ params, body }) => {
     const d = loadDraft(params.id);
     if (!d.approval_valid) throw bad('Approve the current version before marking it published.');
     run("UPDATE drafts SET status = 'published', published_at = ?, publish_ref = ? WHERE id = ?", body.date || now(), body.url || 'manual', d.id);
+    recordDraftEdit(loadDraft(d.id), 'mark-published');
     return fullDraft(d.id);
   });
 
@@ -282,6 +298,7 @@ export function registerDrafts(route) {
     else if (body.kind === 'diagram') id = saveSvg(diagramSvg(ctx), { origin: 'diagram', alt: `Four-step diagram for “${ctx.story.title}”: what changed, what it claims, what others found, what to test.` });
     else id = generateVisual(ctx.story, ctx.claims, ctx.articles).id;
     saveDraft(d.id, { image_id: id }, 'new visual');
+    recordVisual(d, body.kind === 'card' || body.kind === 'diagram' ? body.kind : 'chart', STYLE_OF_ORIGIN[d.image?.origin] || null);
     return fullDraft(d.id);
   });
   route('GET', '/api/plate', ({ query }) => {

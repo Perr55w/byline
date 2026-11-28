@@ -416,3 +416,4 @@ li:first-child > .td-hot-row { border-top: 0; }
 .td-sys { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--text-3); font: 450 12.5px/18px var(--font-sans); }
 .td-sys a { color: var(--text-2); text-decoration: underline; text-decoration-color: var(--line-3); text-underline-offset: 3px; }
 .td-sys a:hover { color: var(--accent-text); text-decoration-color: currentColor; }
+.td-sys-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-right: 4px; padding: 0 5px; border-radius: var(--r-chip); background: var(--accent-soft); color: var(--accent-text); font: 600 11px/18px var(--font-sans); font-variant-numeric: tabular-nums; vertical-align: 1px; }

@@ -106,9 +106,13 @@ export function saveSvg(svg, { alt, origin, source_url = null, attribution = 'Ge
   return id;
 }
 
-/** Recommend and create the best visual for a story: verified chart if numbers exist, else a title card. */
-export function generateVisual(story, claims, articles) {
-  const points = chartFromClaims(claims, articles);
+/**
+ * Recommend and create the best visual for a story: verified chart if numbers exist, else a title card.
+ * `preferred` (settings.default_visual, set from Settings → Suggestions) asks for a text card or a diagram instead.
+ */
+export function generateVisual(story, claims, articles, preferred = null) {
+  if (preferred === 'diagram') return { kind: 'diagram', id: saveSvg(diagramSvg({ story, claims, articles }), { origin: 'diagram', alt: `Four-step diagram for “${story.title}”: what changed, what it claims, what others found, what to test.` }) };
+  const points = preferred === 'card' ? null : chartFromClaims(claims, articles);
   const lead = articles.find(a => a.evidence_kind === 'announcement') || articles[0];
   if (points) {
     const src = articles.find(a => a.id === points[0].article_id) || lead;

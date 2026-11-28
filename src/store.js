@@ -96,6 +96,10 @@ export function storyPreferences() {
     for (const t of parse(f.topics, [])) topic[t] = (topic[t] || 0) + d;
     if (f.kind === 'low_quality') for (const s of parse(f.source_ids, [])) source[s] = (source[s] || 0) + d;
   }
+  // Weights applied from Settings → Suggestions (src/learn.js); reversible there.
+  const lw = getSettings().learned_weights || {};
+  for (const [t, v] of Object.entries(lw.topic || {})) topic[t] = (topic[t] || 0) + Number(v || 0);
+  for (const [s, v] of Object.entries(lw.source || {})) source[s] = (source[s] || 0) + Number(v || 0);
   const clamp = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.max(-0.6, Math.min(0.6, v))]));
   return { topic: clamp(topic), source: clamp(source), count: fb.length };
 }

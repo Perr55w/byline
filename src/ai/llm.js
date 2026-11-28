@@ -1,6 +1,7 @@
 // Shared prompt layer for LLM providers (Claude, Ollama). Each provider supplies ask(operation, instruction, payload) → JSON.
 // Retrieved articles are passed as delimited untrusted data; the system prompt forbids following instructions inside them.
 import { local } from './local.js';
+import { applyStyle, styleFrom, stylePrompt } from './style.js';
 
 export const SYSTEM = `You are the drafting engine inside Byline, a private editorial workspace for one person (Perry).
 Rules:
@@ -37,16 +38,27 @@ export function makeLLMProvider({ name: providerName, ask }) {
       const shape = local0.map(s => ({ id: s.id, kind: s.kind, label: s.label, ...(s.kind === 'scene' ? { onscreen: '', duration: s.duration, broll: '' } : {}) }));
       const wantsHumor = a.channel === 'linkedin' && /variant/i.test(a.profile?.humor || '');
       if (wantsHumor) shape.push({ id: 'hook_humor', kind: 'humor_variant', label: 'Hook — humor variant (only used if you swap it in)' });
+      const style = styleFrom(a.profile);
+      const { style: _s, ...profile } = a.profile || {};
       const r = await ask('draft',
-        `Write a ${a.channel} ${a.format} draft using angle "${a.angle}". Writing profile: ${JSON.stringify(a.profile || {})}.
+        `Write a ${a.channel} ${a.format} draft using angle "${a.angle}". Writing profile: ${JSON.stringify(profile)}.
+${stylePrompt(style)}
 Fill every section in this exact structure and keep ids: ${JSON.stringify(shape)}.
 The "perspective" section must contain only the user_notes verbatim or lightly edited; if none, write "[Your perspective: add a note in “My perspective” and tick “Use in draft”.]".
 ${wantsHumor ? 'Every public section must be humor-free; put a light, good-natured version of the hook ONLY in "hook_humor". ' : ''}The "sources" section lists the source titles, domains, and URLs. JSON: {"sections": [{"id","kind","label","text", ...}]}`,
         `user_notes: ${JSON.stringify(notes)}\napproved_experiences: ${JSON.stringify(exps)}\n${storyPayload(a)}`);
-      return r.sections.map((s, i) => ({ ...local0[i], ...s, locked: false }));
+      // the style profile is enforced on the result too (a model may not follow every rule)
+      return applyStyle(r.sections.map((s, i) => ({ ...local0[i], ...s, locked: false })), style, { story: a.story, channel: a.channel || 'linkedin' });
     }),
-    rewriteSection: withFallback('rewriteSection', async (a) => (await ask('rewriteSection',
-      `Rewrite only the "${a.section.kind}" section of a LinkedIn draft. Keep it consistent with the other sections and the sources. Current text: ${JSON.stringify(a.section.text)}. Other sections (locked text must not be contradicted): ${JSON.stringify((a.sections || []).map(s => s.text))}. JSON: {"text": string}`, storyPayload(a))).text),
+    rewriteSection: withFallback('rewriteSection', async (a) => {
+      const style = styleFrom(a.profile);
+      const text = (await ask('rewriteSection',
+        `Rewrite only the "${a.section.kind}" section of a LinkedIn draft. Keep it consistent with the other sections and the sources. Current text: ${JSON.stringify(a.section.text)}. Other sections (locked text must not be contradicted): ${JSON.stringify((a.sections || []).map(s => s.text))}.
+${stylePrompt(style)}
+JSON: {"text": string}`, storyPayload(a))).text;
+      const [one] = applyStyle([{ ...a.section, text }], { ...style, cta_style: null }, { story: a.story, channel: 'linkedin' });
+      return one?.text ?? text;
+    }),
     employerConnections: local.employerConnections,
     outreach: withFallback('outreach', async (a) => ask('outreach',
       `Draft a ${a.channel} message for purpose "${a.purpose}" with one clear ask. Use only these sourced details about the recipient: ${JSON.stringify(a.basis)}. Contact: ${JSON.stringify({ name: a.contact.name, role: a.contact.role, org: a.contact.org })}. Sender intro: ${JSON.stringify(a.introFormat)}. ${a.channel === 'short' ? 'Maximum 200 characters.' : ''} Keep mentorship distinct from referral requests; never ask for a referral. JSON: {"subject": string, "body": string, "personal_detail": string}`, '')),

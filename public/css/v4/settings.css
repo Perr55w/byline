@@ -245,6 +245,25 @@ a.sg-ov-card:hover { text-decoration: none; background: var(--hover-row); box-sh
 .sg-kv { grid-template-columns: 84px 1fr; gap: 8px 12px; font-size: 13.5px; }
 .sg-kv dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 
+/* ---------------------------------------------------------------- Suggestions (preference learning) */
+.sg-sug { display: flex; flex-direction: column; gap: 14px; }
+.sg-sug-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.sg-sug-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.sg-sug-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sg-sug-t { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--text-1); font: 400 14.5px/21px var(--font-sans); }
+.sg-sug-t b { font-weight: 550; }
+.sg-sug-e { max-width: 66ch; margin: 0; color: var(--text-2); font: 400 13.5px/20px var(--font-sans); }
+.sg-sug-c { margin: 0; color: var(--text-3); font: 450 12.5px/18px var(--font-mono); overflow-wrap: anywhere; }
+.sg-sug-act { display: flex; flex: none; gap: 6px; padding-top: 1px; }
+.sg-sug-log summary { color: var(--text-2); font: 450 13px/20px var(--font-sans); cursor: pointer; }
+.sg-sug-log ul { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; }
+.sg-sug-log li { display: flex; justify-content: space-between; gap: 12px; color: var(--text-2); font: 400 13px/19px var(--font-sans); }
+.sg-sug-log .mono { flex: none; color: var(--text-3); font: 450 12px/19px var(--font-mono); }
+@media (max-width: 760px) {
+  .sg-sug-item { flex-direction: column; }
+  .sg-sug-act { padding-top: 4px; }
+}
+
 /* ---------------------------------------------------------------- Updates (one-click updates) + delivery test */
 .sg-upd { display: flex; flex-direction: column; gap: 14px; }
 .sg-upd-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }

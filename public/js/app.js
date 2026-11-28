@@ -640,7 +640,7 @@ function whenRouted(key, fn) {
   const h = (e) => { if (e.detail.key === key) { document.removeEventListener('byline:routed', h); setTimeout(() => fn(e.detail.page), 60); } };
   document.addEventListener('byline:routed', h);
 }
-const SETTINGS_SECTIONS = ['Publishing threshold & brief', 'Priorities', 'Schedule', 'AI provider', 'Budget', 'Writing profile', 'Editorial rules', 'Posting rhythm', 'Brief delivery', 'Calendar feed & access', 'Media', 'Display', 'Security', 'Demo data', 'Updates'];
+const SETTINGS_SECTIONS = ['Publishing threshold & brief', 'Priorities', 'Schedule', 'AI provider', 'Budget', 'Writing profile', 'Editorial rules', 'Posting rhythm', 'Brief delivery', 'Calendar feed & access', 'Media', 'Display', 'Security', 'Demo data', 'Suggestions', 'Updates'];
 function gotoSettings(section) {
   go('#/settings');
   whenRouted('settings', (page) => {

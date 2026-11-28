@@ -1,6 +1,7 @@
 // Local, deterministic provider. Works offline with no credentials.
 // It only rearranges facts found in the collected sources and the user's own notes;
 // it never invents experiences, opinions, or accomplishments.
+import { applyStyle, styleFrom } from './style.js';
 import { sentences, truncate, termHits, termHitsShadowed, tokens, domainOf, matchEmployers } from '../text.js';
 
 const pick = (arr, seed = 0) => arr[Math.abs(seed) % arr.length];
@@ -92,7 +93,12 @@ export const local = {
     ];
   },
 
-  async draft({ story, stories = [], articles, claims, format = 'short', angle = 'tradeoff', notes = [], experiences = [], channel = 'linkedin', seed = 0 }) {
+  // The writing-style profile (writing_profile.style) is applied to every generated draft (src/ai/style.js).
+  async draft(a) {
+    return applyStyle(await local.draftRaw(a), styleFrom(a.profile), { story: a.story, channel: a.channel || 'linkedin' });
+  },
+
+  async draftRaw({ story, stories = [], articles, claims, format = 'short', angle = 'tradeoff', notes = [], experiences = [], channel = 'linkedin', seed = 0 }) {
     const { lead, facts } = leadFacts(story, articles, claims);
     const srcs = [...new Map(articles.map(a => [a.domain, a])).values()].slice(0, 4);
     const sourcesText = srcs.map(a => `• ${a.title} (${a.domain}) ${a.url}`).join('\n');
@@ -178,8 +184,8 @@ export const local = {
     return sections;
   },
 
-  async rewriteSection({ section, story, articles, claims, angle, seed, notes }) {
-    const all = await local.draft({ story, articles, claims, format: 'long', angle, notes, seed: seed + 1 });
+  async rewriteSection({ section, story, articles, claims, angle, seed, notes, profile }) {
+    const all = await local.draft({ story, articles, claims, format: 'long', angle, notes, seed: seed + 1, profile });
     const match = all.find(s => s.kind === section.kind);
     if (match && match.text !== section.text) return match.text;
     const { facts } = leadFacts(story, articles, claims);

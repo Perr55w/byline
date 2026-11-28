@@ -17,7 +17,7 @@ const TOC = [
   ['Overview', [['sg-overview', 'Source health & status']]],
   ['Ranking', [['sg-priorities', 'Priorities'], ['sg-threshold', 'Publishing threshold & brief']]],
   ['Automation', [['sg-schedule', 'Schedule'], ['sg-ai', 'AI provider'], ['sg-ollama', 'Local AI'], ['sg-budget', 'Budget']]],
-  ['Maintenance', [['sg-updates', 'Updates']]],
+  ['Suggestions & updates', [['sg-suggestions', 'Suggestions'], ['sg-updates', 'Updates']]],
   ['Writing', [['sg-profile', 'Writing profile'], ['sg-editorial', 'Editorial rules'], ['sg-intro', 'Intro format']]],
   ['Publishing', [['sg-posting', 'Posting rhythm'], ['sg-delivery', 'Brief delivery'], ['sg-media', 'Media']]],
   ['System', [['sg-access', 'Calendar feed & access'], ['sg-display', 'Display'], ['sg-security', 'Security'], ['sg-demo', 'Demo data'], ['sg-about', 'About']]]
@@ -121,6 +121,48 @@ export async function render(view, ctx = {}) {
     const v = (el.querySelector(`[data-code="${name}"]`)?.value || '').replace(/\s/g, '');
     if (!/^\d{6}$/.test(v)) throw new Error('Enter the 6-digit code from your authenticator app.');
     return v;
+  };
+
+  // Suggestions (preference learning, local only). Painted from /api/learn/suggestions once on the page.
+  let sug = null, sugErr = null;
+  const VIS = { chart: 'verified chart', card: 'text card', diagram: 'diagram' };
+  const describe = (c) => {
+    const k = [c.setting, ...c.path].join('.'), v = c.value;
+    if (k === 'writing_profile.style.hook_max_words') return `Opening line: at most ${v} words`;
+    if (k === 'writing_profile.style.emoji_policy') return v === 'none' ? 'Emojis: none' : 'Emojis: at most 2';
+    if (k === 'writing_profile.style.hashtag_count') return v ? `Hashtags: ${v}, from the story’s topics` : 'Hashtags: none';
+    if (k === 'writing_profile.style.cta_style') return v === 'none' ? 'Ending: no question or call to action' : 'Ending: one question for readers';
+    if (k === 'writing_profile.style.max_sentence_words') return `Sentences: under about ${v} words`;
+    if (k === 'writing_profile.style.banned_phrases') return `Words to avoid: + “${v}”`;
+    if (k === 'writing_profile.style.preferred_phrases') return `Words you like: + “${v}”`;
+    if (k === 'writing_profile.length') return `Writing profile length: ${v}`;
+    if (c.setting === 'default_visual') return `Default visual for new drafts: ${VIS[v] || v}`;
+    if (c.setting === 'learned_weights') return `${c.path[0] === 'topic' ? 'Topic' : 'Source'} weight: ${v > 0 ? '+' : '−'}${Math.abs(v)} in ranking`;
+    return `${k} → ${JSON.stringify(v)}`;
+  };
+  const loadSuggestions = (analyze = false) => (analyze ? api.post('/learn/analyze') : api.get('/learn/suggestions', { fresh: true }))
+    .then(x => { sug = x; sugErr = null; paintSuggestions(); return x; }).catch(e => { sugErr = e.message; paintSuggestions(); });
+  const sugItem = (x, applied) => html`<li class="sg-sug-item">
+      <div class="sg-sug-main"><p class="sg-sug-t"><b>${x.title}</b>${applied ? '' : html` <span class="tag tag--neutral" title="How consistent the evidence is">${Math.round((x.confidence || 0) * 100)}% confidence</span>`}</p>
+        <p class="sg-sug-e">${x.evidence}</p>
+        <p class="sg-sug-c mono">${describe(x.change)}</p></div>
+      <div class="sg-sug-act">${applied
+        ? html`<button class="btn btn--secondary btn--sm" type="button" data-act="sug-undo" data-id="${x.id}">Undo</button>`
+        : html`<button class="btn btn--primary btn--sm" type="button" data-act="sug-apply" data-id="${x.id}">Apply</button><button class="btn btn--ghost btn--sm" type="button" data-act="sug-ignore" data-id="${x.id}">Ignore</button>`}</div>
+    </li>`;
+  const LOGWORD = { apply: 'Applied', undo: 'Undid', ignore: 'Ignored' };
+  const paintSuggestions = () => {
+    const box = el.querySelector('[data-suggestions]'); if (!box) return;
+    if (sugErr) { box.innerHTML = String(html`<p class="sg-status"><span class="dot err"></span>Couldn’t load suggestions: ${sugErr}</p>`); return; }
+    if (!sug) { box.innerHTML = '<span class="spinner"><i aria-hidden="true"></i>Loading…</span>'; return; }
+    const st0 = sug.stats || {};
+    box.innerHTML = String(html`
+      <p class="sg-help">Last ${st0.days || 30} days: <b>${plural(st0.draft_edits || 0, 'approved draft')}</b> compared with what Byline wrote, <b>${plural(st0.regenerations || 0, 'regeneration')}</b>, <b>${plural(st0.visual_changes || 0, 'visual change')}</b>, <b>${st0.dismissed || 0}</b> dismissed and <b>${st0.saved || 0}</b> saved stories.${sug.last_run ? ` Checked ${timeAgo(sug.last_run)}.` : ''}</p>
+      ${sug.open.length ? html`<ul class="sg-sug-list" aria-label="Open suggestions">${sug.open.map(x => sugItem(x, false))}</ul>`
+        : html`<p class="sg-status"><span class="dot"></span>No suggestions right now. A rule needs at least 5 consistent edits before it suggests anything.</p>`}
+      ${sug.applied.length ? html`<p class="section-label sg-sub">Applied · undo any time</p><ul class="sg-sug-list" aria-label="Applied suggestions">${sug.applied.map(x => sugItem(x, true))}</ul>` : ''}
+      ${sug.log.length ? html`<details class="sg-sug-log"><summary>Change log</summary><ul>${sug.log.slice(0, 10).map(l => html`<li><span>${LOGWORD[l.action] || l.action} “${l.title || 'suggestion'}”</span><span class="mono">${timeAgo(l.created_at)}</span></li>`)}</ul></details>` : ''}
+      <div class="sg-actions"><button class="btn btn--secondary" type="button" data-act="sug-analyze">Check my recent edits now</button></div>`);
   };
 
   // Updates (Settings → Updates). The section is painted from /api/update/status once it is on the page.
@@ -332,7 +374,9 @@ export async function render(view, ctx = {}) {
         </div>`, { save: 'budget', disc: budgetState().sum })),
 
     // One-click updates: status, the new commits in plain English, Update / Roll back, the last result
-    () => String(html`<p class="sg-group" aria-hidden="true">Maintenance</p>
+    () => String(html`<p class="sg-group" aria-hidden="true">Suggestions & updates</p>
+      ${section('sg-suggestions', 'Suggestions', html`Byline notices how you edit drafts, switch visuals and react to stories, on this computer only, and suggests a setting when the pattern is clear: at least 5 times and 70% of the time in the last 30 days. Nothing changes until you press Apply, and every change can be undone.`, html`
+        <div class="sg-sug" data-suggestions aria-live="polite"><span class="spinner"><i aria-hidden="true"></i>Loading…</span></div>`)}
       ${section('sg-updates', 'Updates', html`Byline checks GitHub for a newer version every 6 hours. Updating takes a backup first, only ever fast-forwards, restarts, checks itself, and rolls back by itself if the new version doesn’t start cleanly.`, html`
         <div class="sg-upd" data-updates aria-live="polite"><span class="spinner"><i aria-hidden="true"></i>Checking…</span></div>`)}`),
 
@@ -433,6 +477,7 @@ export async function render(view, ctx = {}) {
     }
     paintSecurity();
     if (upd || updErr) paintUpdates(); else loadUpdates();
+    if (sug || sugErr) paintSuggestions(); else loadSuggestions();
     spy();
     markClipped();
   })();
@@ -537,7 +582,7 @@ export async function render(view, ctx = {}) {
     for (const [d, v] of days) { const i = el.querySelector(`[data-day="${d}"]`); if (i) i.checked = v; }
     window.scrollTo({ top: y, behavior: 'instant' });
     checkOllama(); loadCmpStories();
-    paintUpdates();
+    paintUpdates(); paintSuggestions();
     markClipped();
   };
   paint({ rest: false });
@@ -717,6 +762,17 @@ export async function render(view, ctx = {}) {
       }, 'Turning off…');
     }
     if (a === 'copy-ollama') await copy(el.querySelector('#ollama-cmd').value);
+    if (a === 'sug-analyze') await act(btn, () => loadSuggestions(true), 'Checking…');
+    if (a === 'sug-apply' || a === 'sug-ignore' || a === 'sug-undo') {
+      const verb = { 'sug-apply': 'apply', 'sug-ignore': 'ignore', 'sug-undo': 'undo' }[a];
+      await act(btn, async () => {
+        sug = await api.post(`/learn/suggestions/${btn.dataset.id}/${verb}`);
+        if (verb !== 'ignore') { const fresh = await api.get('/settings', { fresh: true }); Object.assign(s, fresh); Object.assign(wp, fresh.writing_profile || {}); }
+        paintSuggestions();
+        toast({ apply: 'Applied. Undo is under “Applied”.', ignore: 'Ignored', undo: 'Undone: the setting is back as it was' }[verb], 'ok');
+        el.querySelector('[data-act="sug-analyze"]')?.focus({ preventScroll: true });
+      }, { apply: 'Applying…', ignore: 'Ignoring…', undo: 'Undoing…' }[verb]);
+    }
     if (a === 'upd-check') await act(btn, () => loadUpdates(true), 'Checking…');
     if (a === 'upd-apply' && upd) {
       const n = upd.behind;
