@@ -146,6 +146,10 @@ Then add this line:
 - `npm run go-live` to switch from demo data to real feeds, and a Settings card to install and compare Ollama
 - Morning digest to your phone through ntfy after each scheduled run
 
+**Maintenance**
+- One-click updates in Settings → Updates: checks GitHub every 6 hours, lists new changes in plain English, takes a backup, fast-forwards only, restarts, self-checks, and rolls back by itself (code, plus the database only if migrations ran) when the new version fails its check or crashes twice within 2 minutes. Manual roll back too. A quiet notice on Today when updates are waiting
+- Brief delivery "Send test" button: one email and/or push right away, with the provider's exact error on failure
+
 **Still pending**
 - *Turn real data on, on your PC:* run `npm run go-live`. The build sandbox could reach only 3 of the 15 feeds (its proxy refuses the rest), so each feed is verified on first sync there; failures show per source in Sources
 - *v2:* real contacts, experiences and job posts (demo ones stay until then); the Claude wallet (code exists, off); a public internet host beyond your own devices
@@ -160,7 +164,10 @@ Then add this line:
 ## Project layout
 
 ```
-server.js                 HTTP server + router
+server.js                 entry point: update boot guard, then src/app.js
+src/app.js                HTTP server + router, sign-in, Origin check, rate limit
+src/updater.js            one-click updates (git fetch / ff-only merge / rollback, self-check)
+src/update-boot.js        start-up guard: crash counting and automatic rollback
 src/db.js                 schema, versioned migrations, FTS index, settings, cache
 src/net.js                SSRF guard for fetched URLs (safeFetch)
 src/backup.js             VACUUM INTO backups (daily, keep 7)

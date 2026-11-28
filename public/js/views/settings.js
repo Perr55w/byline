@@ -17,6 +17,7 @@ const TOC = [
   ['Overview', [['sg-overview', 'Source health & status']]],
   ['Ranking', [['sg-priorities', 'Priorities'], ['sg-threshold', 'Publishing threshold & brief']]],
   ['Automation', [['sg-schedule', 'Schedule'], ['sg-ai', 'AI provider'], ['sg-ollama', 'Local AI'], ['sg-budget', 'Budget']]],
+  ['Maintenance', [['sg-updates', 'Updates']]],
   ['Writing', [['sg-profile', 'Writing profile'], ['sg-editorial', 'Editorial rules'], ['sg-intro', 'Intro format']]],
   ['Publishing', [['sg-posting', 'Posting rhythm'], ['sg-delivery', 'Brief delivery'], ['sg-media', 'Media']]],
   ['System', [['sg-access', 'Calendar feed & access'], ['sg-display', 'Display'], ['sg-security', 'Security'], ['sg-demo', 'Demo data'], ['sg-about', 'About']]]
@@ -120,6 +121,58 @@ export async function render(view, ctx = {}) {
     const v = (el.querySelector(`[data-code="${name}"]`)?.value || '').replace(/\s/g, '');
     if (!/^\d{6}$/.test(v)) throw new Error('Enter the 6-digit code from your authenticator app.');
     return v;
+  };
+
+  // Updates (Settings → Updates). The section is painted from /api/update/status once it is on the page.
+  let upd = null, updErr = null, updRestart = null;
+  const shortDate = (d) => { const x = new Date(d); return Number.isNaN(+x) ? '' : x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+  const sha7 = (x) => String(x || '').slice(0, 7);
+  const loadUpdates = (check = false) => api.get(`/update/status${check ? '?check=1' : ''}`, { fresh: true }).then(x => { upd = x; updErr = null; paintUpdates(); return x; }).catch(e => { updErr = e.message; paintUpdates(); });
+  const resultLine = (r) => {
+    if (!r) return '';
+    const when = timeAgo(r.at);
+    if (r.kind === 'rollback') return html`<span class="dot warn"></span><span><b>Rolled back ${r.automatic ? 'automatically' : 'by hand'}</b> ${when} to <span class="mono">${sha7(r.to)}</span>. ${r.reason || ''}${r.db_restored ? ' The database was restored from the pre-update backup.' : ''}${r.db_restore_error ? html` The database could not be restored: ${r.db_restore_error}` : ''}</span>`;
+    if (r.outcome === 'failed') return html`<span class="dot err"></span><span><b>Update failed</b> ${when}; nothing changed. ${r.reason || ''}</span>`;
+    return html`<span class="dot ok"></span><span><b>Updated</b> ${when}: <span class="mono">${sha7(r.from)} → ${sha7(r.to)}</span>${r.commits?.length ? `, ${plural(r.commits.length, 'change')}` : ''}.</span>`;
+  };
+  const paintUpdates = () => {
+    const box = el.querySelector('[data-updates]'); if (!box) return;
+    if (updRestart) { box.innerHTML = String(html`<p class="sg-status"><span class="spinner"><i aria-hidden="true"></i>${updRestart}</span></p>`); return; }
+    if (updErr) { box.innerHTML = String(html`<p class="sg-status"><span class="dot err"></span>Couldn’t check for updates: ${updErr}</p><div class="sg-actions"><button class="btn btn--secondary" type="button" data-act="upd-check">Try again</button></div>`); return; }
+    if (!upd) { box.innerHTML = '<span class="spinner"><i aria-hidden="true"></i>Checking…</span>'; return; }
+    const u = upd, ok = u.git && u.repo;
+    const head = !ok ? html`<span class="dot warn"></span><b>Updates unavailable</b>`
+      : u.pending ? html`<span class="dot warn"></span><b>Checking the update that was just installed</b>`
+      : u.behind ? html`<span class="dot warn"></span><b>${plural(u.behind, 'update')} available</b>`
+      : u.remote ? html`<span class="dot ok"></span><b>Up to date</b>` : html`<span class="dot"></span><b>Not checked yet</b>`;
+    const blocked = ok && u.behind && u.refusal && u.refusal !== 'Already up to date.';
+    box.innerHTML = String(html`
+      <div class="sg-upd-head"><p class="sg-upd-state">${head}</p><p class="sg-upd-when">${u.last_check ? `Last checked ${timeAgo(u.last_check)}` : 'Never checked'}${u.current ? html` · running <span class="mono">${sha7(u.current)}</span>` : ''}</p></div>
+      ${u.message ? html`<p class="sg-help">${u.message}</p>` : ''}
+      ${u.pending ? html`<p class="sg-help">${u.pending.self_check === 'passed' ? 'The self-check passed.' : 'The self-check is running.'} For 2 minutes after an update Byline rolls back by itself if it stops unexpectedly; after that the update is confirmed.</p>` : ''}
+      ${u.check_error && ok ? html`<p class="sg-help"><span class="dot err"></span> The last check couldn’t reach GitHub: <span class="mono">${u.check_error}</span></p>` : ''}
+      ${u.commits?.length ? html`<ol class="sg-upd-list" aria-label="What’s new">${u.commits.map(c => html`<li><span class="sg-upd-subj">${c.subject}</span><span class="sg-upd-meta mono">${c.short} · ${shortDate(c.date)}</span></li>`)}</ol>
+        ${u.behind > u.commits.length ? html`<p class="sg-help">and ${u.behind - u.commits.length} older changes.</p>` : ''}` : ''}
+      ${blocked ? html`<p class="sg-upd-why"><span class="dot warn"></span><span>${u.refusal}</span></p>` : ''}
+      ${ok && !u.supervised ? html`<p class="sg-help">Byline wasn’t started by the launcher or the service, so after an update it stops instead of restarting: start it again yourself. Automatic checks are off until then.</p>` : ''}
+      <div class="sg-actions">
+        <button class="btn btn--secondary" type="button" data-act="upd-check"${ok ? '' : raw(' disabled')}>Check now</button>
+        ${u.behind ? html`<button class="btn btn--primary" type="button" data-act="upd-apply"${blocked || u.pending || u.busy ? raw(' disabled') : ''}>Update now</button>` : ''}
+        ${u.can_rollback ? html`<button class="btn btn--ghost" type="button" data-act="upd-rollback">Roll back the last update</button>` : ''}
+      </div>
+      ${u.last_result ? html`<p class="section-label sg-sub">Last update</p><p class="sg-upd-res">${resultLine(u.last_result)}</p>` : ''}`);
+  };
+  // After Update / Roll back: wait for the server to go away and come back, then reload the page.
+  const waitForRestart = async (msg) => {
+    updRestart = msg; paintUpdates();
+    const t0 = Date.now(); let wentDown = false;
+    while (Date.now() - t0 < 180e3) {
+      await new Promise(r => setTimeout(r, 1500));
+      const up = await fetch('/api/health', { cache: 'no-store' }).then(r => r.ok).catch(() => false);
+      if (!up) wentDown = true;
+      else if (wentDown || Date.now() - t0 > 8000) { updRestart = 'Back. Reloading…'; paintUpdates(); setTimeout(() => location.reload(), 1200); return; }
+    }
+    updRestart = null; updErr = 'Byline didn’t come back within 3 minutes. If you started it by hand, start it again; otherwise look at logs/byline.log.'; paintUpdates();
   };
 
   // G2: a section's Save stays secondary until something in it changes. G3: folded groups.
@@ -278,6 +331,11 @@ export async function render(view, ctx = {}) {
           <div class="sg-spend"><span class="sg-spend-l">Spent this month</span><span class="sg-spend-v">${money(p.month_spend_usd)}</span>${budgetState().tag}</div>
         </div>`, { save: 'budget', disc: budgetState().sum })),
 
+    // One-click updates: status, the new commits in plain English, Update / Roll back, the last result
+    () => String(html`<p class="sg-group" aria-hidden="true">Maintenance</p>
+      ${section('sg-updates', 'Updates', html`Byline checks GitHub for a newer version every 6 hours. Updating takes a backup first, only ever fast-forwards, restarts, checks itself, and rolls back by itself if the new version doesn’t start cleanly.`, html`
+        <div class="sg-upd" data-updates aria-live="polite"><span class="spinner"><i aria-hidden="true"></i>Checking…</span></div>`)}`),
+
     () => String(html`<div class="sg-folds cv">
       ${fold('Writing', html`
       ${section('sg-profile', 'Writing profile', 'Samples guide style only: Byline never invents experiences or opinions.', html`
@@ -315,7 +373,8 @@ export async function render(view, ctx = {}) {
         <p class="sg-note"><span class="dot ${st.delivery?.email?.configured ? 'ok' : ''}"></span>${st.delivery?.email?.note || ''}</p>
         <div class="sg-grid2"><label class="field">Send digest to<input class="input" type="email" data-f="dl_to" value="${s.delivery?.email_to || ''}" placeholder="you@example.com"></label></div>
         <label class="sg-toggle"><input type="checkbox" class="switch" data-f="dl_push" ${s.delivery?.push ? raw('checked') : ''}><span>Phone push notification</span></label>
-        <p class="sg-note"><span class="dot ${st.delivery?.push?.configured ? 'ok' : ''}"></span>${st.delivery?.push?.note || ''}</p>`, { save: 'delivery' })}
+        <p class="sg-note"><span class="dot ${st.delivery?.push?.configured ? 'ok' : ''}"></span>${st.delivery?.push?.note || ''}</p>
+        <div class="sg-dltest" data-dl-test aria-live="polite" hidden></div>`, { save: 'delivery', extra: html`<button class="btn btn--secondary" type="button" data-act="dl-test">Send test</button>` })}
 
       ${section('sg-media', 'Media', 'Off by default. While off, Byline never generates a synthetic voice or a likeness of you: videos use your own recordings, on-screen text and captions. Turning it on only makes the option available; each video still needs its own approval, and generated media is always labelled.', html`
         <label class="sg-toggle"><input type="checkbox" class="switch" data-f="synthetic" ${s.synthetic_media_opt_in ? raw('checked') : ''}><span>Allow synthetic narration and likeness in videos</span></label>`, { save: 'media', disc: facts()['sg-media'] })}`)}
@@ -373,6 +432,7 @@ export async function render(view, ctx = {}) {
       if (i === 4) { checkOllama(); loadCmpStories(); }
     }
     paintSecurity();
+    if (upd || updErr) paintUpdates(); else loadUpdates();
     spy();
     markClipped();
   })();
@@ -477,6 +537,7 @@ export async function render(view, ctx = {}) {
     for (const [d, v] of days) { const i = el.querySelector(`[data-day="${d}"]`); if (i) i.checked = v; }
     window.scrollTo({ top: y, behavior: 'instant' });
     checkOllama(); loadCmpStories();
+    paintUpdates();
     markClipped();
   };
   paint({ rest: false });
@@ -656,6 +717,29 @@ export async function render(view, ctx = {}) {
       }, 'Turning off…');
     }
     if (a === 'copy-ollama') await copy(el.querySelector('#ollama-cmd').value);
+    if (a === 'upd-check') await act(btn, () => loadUpdates(true), 'Checking…');
+    if (a === 'upd-apply' && upd) {
+      const n = upd.behind;
+      if (await confirmBox(`Install ${plural(n, 'update')} now? Byline takes a backup, updates, and restarts (about 15 seconds). If the new version doesn’t start cleanly it rolls back by itself.`, 'Update now')) await act(btn, async () => {
+        const r = await api.post('/update/apply');
+        if (r.supervised) await waitForRestart('Updated. Restarting and checking itself…');
+        else { updRestart = null; upd = null; updErr = r.message; paintUpdates(); }
+      }, 'Updating…');
+    }
+    if (a === 'upd-rollback' && await confirmBox('Go back to the version before the last update? Byline restarts. If that update changed the database, the pre-update backup is restored and changes made since then are set aside (kept in the data folder).', 'Roll back')) await act(btn, async () => {
+      const r = await api.post('/update/rollback');
+      if (r.supervised) await waitForRestart('Rolling back and restarting…'); else { upd = null; updErr = r.message; paintUpdates(); }
+    }, 'Rolling back…');
+    if (a === 'dl-test') {
+      const box = el.querySelector('[data-dl-test]');
+      await act(btn, async () => {
+        const r = await api.post('/delivery/test', {});
+        const name = { email: 'Email', push: 'Push' };
+        box.hidden = false;
+        box.innerHTML = String(html`<ul class="sg-checks">${Object.entries(r).map(([ch, x]) => html`<li><span class="dot ${x.ok ? 'ok' : x.skipped ? 'warn' : 'err'}"></span><span><b>${name[ch]}</b> ${x.ok ? (ch === 'email' ? `sent to ${x.to}. Check the inbox (and spam).` : 'sent. Check the ntfy app.') : x.skipped ? html`not sent: ${x.error}` : html`failed: <span class="sg-err mono">${x.error}</span>`}</span></li>`)}</ul>`);
+        if (Object.values(r).some(x => !x.ok && !x.skipped)) toast('A test message failed: see the error under Brief delivery', 'err'); else if (Object.values(r).some(x => x.ok)) toast('Test sent', 'ok');
+      }, 'Sending…');
+    }
     if (a === 'ai-compare') {
       const id = el.querySelector('#cmp-story')?.value;
       if (!id) { toast('Pick a story first', 'err'); return; }

@@ -245,6 +245,27 @@ a.sg-ov-card:hover { text-decoration: none; background: var(--hover-row); box-sh
 .sg-kv { grid-template-columns: 84px 1fr; gap: 8px 12px; font-size: 13.5px; }
 .sg-kv dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
 
+/* ---------------------------------------------------------------- Updates (one-click updates) + delivery test */
+.sg-upd { display: flex; flex-direction: column; gap: 14px; }
+.sg-upd-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.sg-upd-state { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--text-1); font: 500 15px/22px var(--font-sans); }
+.sg-upd-state b { font-weight: 550; }
+.sg-upd-when { margin: 0; color: var(--text-3); font: 450 12.5px/18px var(--font-sans); }
+.sg-upd-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.sg-upd-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 16px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.sg-upd-subj { min-width: 0; color: var(--text-1); font: 400 14px/20px var(--font-sans); overflow-wrap: anywhere; }
+.sg-upd-meta { flex: none; color: var(--text-3); font: 450 var(--fs-mono)/var(--lh-mono) var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sg-upd-why, .sg-upd-res { display: flex; align-items: baseline; gap: 10px; max-width: 72ch; margin: 0; color: var(--text-2); font: 400 13.5px/20px var(--font-sans); }
+.sg-upd-why .dot, .sg-upd-res .dot { transform: translateY(-1px); }
+.sg-upd-res b { color: var(--text-1); font-weight: 500; }
+.sg-upd .mono, .sg-dltest .mono { font-family: var(--font-mono); font-size: 12.5px; }
+.sg-dltest .sg-checks { margin: 0; }
+.sg-err { color: var(--err-text); overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .sg-upd-list li { flex-direction: column; gap: 2px; }
+  .sg-upd-meta { white-space: normal; }
+}
+
 /* ---------------------------------------------------------------- responsive */
 @media (prefers-reduced-motion: reduce) { .sg-disc-btn .icon, .sg-fold-btn .icon, .sg-w input[type=range]::-webkit-slider-thumb { transition: none; } }
 @media (max-width: 1100px) {

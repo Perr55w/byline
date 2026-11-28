@@ -50,15 +50,18 @@ async function sendEmail(date, to) {
   if (!res.ok) throw new Error(`Resend HTTP ${res.status}: ${(await res.text()).slice(0, 160)}`);
 }
 
+const ntfyError = async (res) => { const t = await res.text().catch(() => ''); try { return JSON.parse(t).error || t.slice(0, 200); } catch { return t.slice(0, 200) || res.statusText; } };
+const ntfyUrl = () => `${(process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/$/, '')}/${encodeURIComponent(process.env.NTFY_TOPIC)}`;
+
 async function sendPush(date) {
   const b = get('SELECT summary, quiet FROM briefs WHERE run_date = ?', date);
   // ntfy.sh by default; NTFY_SERVER for a self-hosted ntfy. Runs after every daily run (pipeline.js → deliverBrief).
-  const res = await fetch(`${(process.env.NTFY_SERVER || 'https://ntfy.sh').replace(/\/$/, '')}/${encodeURIComponent(process.env.NTFY_TOPIC)}`, {
+  const res = await fetch(ntfyUrl(), {
     method: 'POST', signal: AbortSignal.timeout(15000),
     headers: { Title: `Byline · ${b.quiet ? 'quiet day' : 'brief ready'}`, Click: `${appUrl()}/#/today`, Tags: 'newspaper' },
     body: (b.summary || 'Your Byline brief is ready.').slice(0, 300)
   });
-  if (!res.ok) throw new Error(`ntfy HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`ntfy HTTP ${res.status}: ${await ntfyError(res)}`);
 }
 
 /** Deliver a date's brief on every enabled, configured channel (each at most once per date unless forced). */
@@ -91,3 +94,48 @@ export function briefScript(date) {
     b.draft_id ? 'Today\'s suggested draft is ready for your review.' : ''].filter(Boolean).join(' ');
 }
 
+
+/**
+ * Settings → Brief delivery → Send test: one short message on each configured channel right away, whatever the
+ * on/off switches say, so the owner can confirm SMTP / Resend and ntfy work. Returns per channel { ok } or
+ * { ok: false, error } with the provider's own wording (e.g. Gmail's "Application-specific password required").
+ */
+export async function sendTest({ channel = 'both' } = {}) {
+  const st = deliveryStatus();
+  const out = {};
+  const stamp = new Date().toLocaleString('en-US', { timeZone: getSettings().timezone || 'UTC', dateStyle: 'medium', timeStyle: 'short' });
+  const want = (ch) => channel === 'both' || channel === ch;
+  if (want('email')) {
+    if (!st.email.configured) out.email = { ok: false, skipped: true, error: st.email.note };
+    else if (!st.email.to) out.email = { ok: false, skipped: true, error: 'Enter the address under “Send digest to” and save first.' };
+    else {
+      const subject = 'Byline test email';
+      const text = `This is a test from Byline (${stamp}). If you can read it, email delivery works.`;
+      const html = `<!doctype html><html><body style="margin:0;background:#F3EEE4;padding:24px"><div style="max-width:560px;margin:0 auto;background:#FBF8F2;border:1px solid #B9AD96;padding:24px;font:16px/1.5 Georgia,serif;color:#1C1A16"><p style="font:700 11px Arial,sans-serif;letter-spacing:3px;color:#B3301A;margin:0 0 8px">BYLINE · TEST</p>${esc(text)}</div></body></html>`;
+      try {
+        if (smtpConfigured()) await sendMail({ to: st.email.to, subject, text, html });
+        else {
+          const res = await fetch('https://api.resend.com/emails', {
+            method: 'POST', signal: AbortSignal.timeout(15000),
+            headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ from: process.env.RESEND_FROM || 'Byline <onboarding@resend.dev>', to: [st.email.to], subject, html, text })
+          });
+          if (!res.ok) throw new Error(`Resend HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+        }
+        out.email = { ok: true, to: st.email.to, via: st.email.via };
+      } catch (e) { out.email = { ok: false, error: e.message, via: st.email.via }; }
+    }
+  }
+  if (want('push')) {
+    if (!st.push.configured) out.push = { ok: false, skipped: true, error: st.push.note };
+    else {
+      try {
+        const res = await fetch(ntfyUrl(), { method: 'POST', signal: AbortSignal.timeout(15000),
+          headers: { Title: 'Byline test', Tags: 'white_check_mark', Click: `${appUrl()}/#/settings/sg-delivery` }, body: `Test from Byline (${stamp}). Push delivery works.` });
+        if (!res.ok) throw new Error(`ntfy HTTP ${res.status}: ${await ntfyError(res)}`);
+        out.push = { ok: true };
+      } catch (e) { out.push = { ok: false, error: e.cause?.code ? `${e.message} (${e.cause.code})` : e.message }; }
+    }
+  }
+  return out;
+}

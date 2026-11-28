@@ -7,6 +7,7 @@ import { get, getSettings } from './db.js';
 import { runDaily } from './pipeline.js';
 import { sendDueOutreach } from './outreach.js';
 import { dailyBackup } from './backup.js';
+import { backgroundCheck } from './updater.js';
 
 const RETRY_MINUTES = 10, MAX_ATTEMPTS = 3;
 export const FIRST_TICK_MS = 5000;
@@ -39,6 +40,7 @@ export async function tick({ now = new Date() } = {}) {
   try { const b = dailyBackup({ now }); if (b.dir) console.log(`[scheduler] daily backup → ${b.dir}${b.pruned.length ? ` (removed ${b.pruned.length} old)` : ''}`); }
   catch (e) { console.warn('[scheduler] backup', e.message); }
   await sendDueOutreach().catch(e => console.warn('[scheduler] outreach', e.message));
+  backgroundCheck().catch(() => {}); // update check, at most every 6 hours (not awaited: a slow network never delays the run)
   const d = scheduleDue({ now });
   if (!d.due) return d;
   try {

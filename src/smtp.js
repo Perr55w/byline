@@ -16,6 +16,9 @@ export const smtpConfigured = () => { const c = smtpConfig(); return !!(c.user &
 
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 const encodeHeader = (s) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`;
+// A multi-line server reply as one readable line: "534-5.7.9 Application-specific password required. Learn more…"
+// → "5.7.9 Application-specific password required. Learn more…" (the exact wording the server sent, codes stripped).
+export const smtpText = (reply) => String(reply).split(/\r?\n/).map(l => l.replace(/^\d{3}[ -]/, '').trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 400);
 const addr = (s) => (String(s).match(/<([^>]+)>/) || [null, String(s)])[1].trim();
 
 export function buildMessage({ from, to, subject, text, html, messageId }) {
@@ -44,7 +47,7 @@ export function sendMail(msg, cfg = smtpConfig()) {
       while ((m = buf.match(/^(?:\d{3}-.*\r\n)*(\d{3}) .*\r\n/))) { buf = buf.slice(m[0].length); queue.shift()?.(Number(m[1]), m[0]); }
     });
     sock.on('error', reject);
-    const expect = (codes) => new Promise((res, rej) => queue.push((code, line) => codes.includes(code) ? res(code) : rej(new Error(`SMTP ${code}: ${line.trim().slice(0, 160)}`))));
+    const expect = (codes) => new Promise((res, rej) => queue.push((code, line) => codes.includes(code) ? res(code) : rej(new Error(`SMTP ${code}: ${smtpText(line)}`))));
     const cmd = (line, codes) => { const p = expect(codes); sock.write(line + '\r\n'); return p; };
     (async () => {
       await expect([220]);

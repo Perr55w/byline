@@ -13,9 +13,12 @@ Environment=PORT=3000
 Environment=HOST=127.0.0.1
 Environment=BYLINE_DATA_DIR=@ROOT@/data
 Environment=BYLINE_BACKUP_DIR=@ROOT@/backups
+# A launcher restarts Byline: enables one-click updates and the 6-hourly update check (Settings → Updates)
+Environment=BYLINE_SUPERVISED=1
 # Values in .env override the defaults above (KEY=value lines, no quotes needed)
 EnvironmentFile=-@ROOT@/.env
 ExecStart=@NODE@ --disable-warning=ExperimentalWarning server.js
+# Exit code 75 = restart after a one-click update or rollback; any other non-zero exit = crash. Both restart.
 Restart=on-failure
 RestartSec=10
 # Hardening: Byline only needs its own folder

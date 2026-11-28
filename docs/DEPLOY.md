@@ -121,8 +121,39 @@ Ollama failure falls back to the templates.
 | Phone says 403 "no password is set" | Set `BYLINE_PASSWORD` in `.env` and restart |
 | Phone says "Cross-site request blocked" | Set `BYLINE_PUBLIC_URL` to the exact `https://…ts.net` address |
 | No brief this morning | The **Runs** tab (failed stage and error) and **Sources** (per-source errors) |
+| No email or push | Settings → Brief delivery → **Send test** shows the exact error |
+| An update was rolled back | Settings → Updates → "Last update" says why; `logs\byline.log` has the details |
 
-Updating: `git pull`, then restart Byline (Windows: sign out and in, or `Stop-ScheduledTask Byline; Start-ScheduledTask Byline`). The database upgrades itself on start (versioned migrations) and the daily backup covers you.
+### 9. Updates: Settings → Updates
+How updates work:
+- **Checking.** Every 6 hours (when the launcher or service runs Byline) it runs `git fetch origin main` and compares
+  your copy with GitHub. Settings → **Updates** shows "Up to date" or "N updates available" with each change in plain
+  English, when it last checked, and a **Check now** button. Today shows a quiet line under "Waiting on you" when
+  updates are available.
+- **Updating.** **Update now** (after a confirm):
+  1. refuses, and says why, if files in the Byline folder were edited on this PC or it has local commits that aren't on
+     GitHub (it never overwrites your work);
+  2. takes a backup (`backups/byline-<time>-pre-update/`) and records the current version in `data/update-state.json`;
+  3. runs `git merge --ff-only origin/main` (fast-forward only: it never merges, rebases or runs anything else);
+  4. exits with code **75**, and the launcher (`start-byline.cmd`, `start.sh`) or systemd (`Restart=on-failure`)
+     starts it again within seconds; the page reloads by itself.
+- **Self-check and automatic rollback.** On the next start Byline checks that migrations are at the latest version, the
+  database reads cleanly, settings load and `/api/health` answers. If that fails, or Byline stops unexpectedly twice
+  within 2 minutes of the update, it rolls back by itself: `git reset --hard <previous version>`, and the pre-update
+  database backup is put back only if the update had changed the database (the replaced copy is kept in
+  `data/rollback-<time>/`). The result, including any rollback and why, shows under "Last update".
+- **Rolling back by hand.** **Roll back the last update** in the same section does the same, with the same guards.
+- **If you started Byline by hand** (`npm start`), an update stops it instead of restarting it: start it again.
+  Automatic checks need the launcher or service (they set `BYLINE_SUPERVISED=1`); `BYLINE_UPDATE_CHECK=1` turns them
+  on anyway, `0` off.
+- **Needs** Git on the PATH (Git for Windows) and a folder that was cloned with git (a ZIP download can't update itself).
+  Git uses the PC's existing GitHub credentials and never prompts.
+
+By hand, as before: `git pull --ff-only`, then restart Byline (Windows: `Stop-ScheduledTask Byline; Start-ScheduledTask Byline`).
+The database upgrades itself on start (versioned migrations) and the daily backup covers you.
+
+Brief delivery has a **Send test** button: it sends one email and/or push right away and shows the provider's exact
+error if it fails (for Gmail, "Application-specific password required" means `SMTP_PASS` must be an app password).
 
 ---
 
@@ -139,7 +170,8 @@ A Pi 5 (4 GB) is a one-time $60–80 and draws about 5 W, so the 07:00 run happe
    `sudo tailscale serve --bg 3000`. Bookmark the new `https://<box>.<tailnet>.ts.net` link.
 3. **Move your data:** stop Byline on the PC (uninstall-autostart), copy the PC's `data/` folder and `.env` to the box's
    Byline folder, then `sudo systemctl restart byline`. Nothing else moves.
-4. **Updates:** `./deploy/linux/update.sh` (backup, `git pull`, restart, health check). Logs: `journalctl -u byline -f`.
+4. **Updates:** Settings → Updates, exactly as on the PC (the service restarts Byline on exit code 75), or
+   `./deploy/linux/update.sh` (backup, `git pull`, restart, health check). Logs: `journalctl -u byline -f`.
 
 ---
 

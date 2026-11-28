@@ -574,7 +574,17 @@ function reviewLabel(s, awaiting) {
 }
 
 // Waiting on you: drafts in review first, then open drafts, outreach drafts, follow-ups due (all /api/today data).
-function deskTile(t, s) {
+// Quiet system notices for the desk tile: Byline updates available (Settings → Updates).
+function sysNotices() {
+  return api.get('/update/status').then(u => ({ updates: u && u.git && u.repo && !u.pending ? u.behind || 0 : 0 })).catch(() => ({ updates: 0 }));
+}
+function sysLine(sys) {
+  const bits = [];
+  if (sys?.updates) bits.push(html`<a href="#/settings/sg-updates">${plural(sys.updates, 'Byline update')} available</a>`);
+  return bits.length ? html`<p class="td-sys">${bits.map((b, i) => html`${i ? ' · ' : ''}${b}`)}</p>` : '';
+}
+
+function deskTile(t, s, sys = null) {
   const awaiting = t.awaiting || [];
   const groups = [];
   for (const d of awaiting) {
@@ -603,6 +613,7 @@ function deskTile(t, s) {
       <ul class="td-list">${out.slice(0, 3).map(o => html`<li><a class="td-row" href="#/people"><span class="td-row-title">${stripName(o.name)} · ${String(o.purpose || '').replace(/_/g, ' ')}</span><span class="td-row-meta">${statusTag(o.status)}</span></a></li>`)}</ul>` : ''}
     ${fu.length ? html`<h3 class="td-label td-desk-label">${plural(fu.length, 'follow-up')} due</h3>
       <ul class="td-list td-list--fu">${fu.slice(0, 2).map(f => html`<li><a class="td-row" href="#/person/${f.id}"><span class="td-row-title">${stripName(f.name)}${isDemoName(f.name) ? html` <span class="tag tag--demo" title="Fictional sample data">Demo</span>` : ''}</span><span class="td-row-meta"><span>${f.next_step}</span><span class="${f.next_date < today ? 'td-overdue' : ''}"><time datetime="${f.next_date}">${f.next_date < today ? 'overdue since ' : 'due '}${fmtDay(f.next_date)}</time></span></span></a></li>`)}</ul>` : ''}
+    ${sysLine(sys)}
   </section>`;
 }
 
@@ -696,11 +707,12 @@ export async function render(view) {
     api.get(`/stories?days=${t.window_days || 7}&limit=200`).catch(() => []),
     api.get('/map').catch(() => null),
     api.get('/slots/next').catch(() => null),
+    sysNotices(),
     ...months.map(m => api.get(`/calendar?month=${m}`).catch(() => ({})))
-  ]).then(([stories, map, slot, ...cals]) => {
+  ]).then(([stories, map, slot, sys, ...cals]) => {
     // the calendar for today's month first (its unplanned tray is the one we report)
     cals.sort((a, b) => (a.month === month(today) ? -1 : b.month === month(today) ? 1 : 0));
-    return { stories, map, slot, cals };
+    return { stories, map, slot, cals, sys };
   });
 
   const T = t.threshold;
@@ -759,7 +771,7 @@ export async function render(view) {
     ['weather', (d) => weatherTile(d.stories, t, weights)],
     ['map', (d) => mapTile(d.map, t)],
     ['week', (d) => weekTile(weekModel(t, settings, d.cals, d.slot), t, T, suggestion(items, T, d.cals, t))],
-    ['desk', () => deskTile(t, s)],
+    ['desk', (d) => deskTile(t, s, d.sys)],
     ...(pick.rest.length ? [['rest', () => restTile(pick.rest, T)]] : [])
   ];
   const ctl = choreographer(el, t, later.map(([k]) => k));

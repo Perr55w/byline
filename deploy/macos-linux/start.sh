@@ -9,6 +9,8 @@ cd "$ROOT"
 
 export PORT="${PORT:-3000}" HOST="${HOST:-127.0.0.1}"
 export BYLINE_DATA_DIR="${BYLINE_DATA_DIR:-$ROOT/data}" BYLINE_BACKUP_DIR="${BYLINE_BACKUP_DIR:-$ROOT/backups}"
+# This loop restarts Byline: enables one-click updates (exit 75 = restart now) and the 6-hourly update check
+export BYLINE_SUPERVISED=1
 # .env: KEY=value lines; comments and empty values are skipped, so the defaults above stay in place
 if [ -f "$ROOT/.env" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
@@ -33,5 +35,5 @@ while true; do
   set +e; wait "$child"; code=$?; set -e
   echo "[$(date -Is)] Byline exited with code $code" >> "$ROOT/logs/byline.log"
   [ "$code" -eq 0 ] && break
-  sleep 10
+  if [ "$code" -eq 75 ]; then sleep 1; else sleep 10; fi
 done
