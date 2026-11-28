@@ -202,8 +202,25 @@ export async function render(view, ctx = {}) {
         ${u.behind ? html`<button class="btn btn--primary" type="button" data-act="upd-apply"${blocked || u.pending || u.busy ? raw(' disabled') : ''}>Update now</button>` : ''}
         ${u.can_rollback ? html`<button class="btn btn--ghost" type="button" data-act="upd-rollback">Roll back the last update</button>` : ''}
       </div>
-      ${u.last_result ? html`<p class="section-label sg-sub">Last update</p><p class="sg-upd-res">${resultLine(u.last_result)}</p>` : ''}`);
+      ${u.last_result ? html`<p class="section-label sg-sub">Last update</p><p class="sg-upd-res">${resultLine(u.last_result)}</p>` : ''}
+      <details class="sg-health" data-health${healthOpen ? raw(' open') : ''}><summary>Health report</summary><div data-health-body>${healthBody()}</div></details>`);
   };
+  // Anonymous health report (counts and timings only), loaded when the disclosure opens.
+  let health = null, healthErr = null, healthOpen = false;
+  const kb = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1e3)} kB`);
+  const healthBody = () => {
+    if (healthErr) return html`<p class="sg-status"><span class="dot err"></span>Couldn’t build the report: ${healthErr}</p>`;
+    if (!health) return html`<p class="sg-status"><span class="spinner"><i aria-hidden="true"></i>Building…</span></p>`;
+    const r = health.report, worst = [...r.routes].filter(x => x.count >= 3).sort((a, b) => (b.p95_ms || 0) - (a.p95_ms || 0))[0];
+    const errs = r.errors.reduce((a, e) => a + e.count, 0);
+    return html`<p class="sg-help">Week ${r.week}: <b>${r.requests.total}</b> requests, <b>${r.requests.errors_5xx}</b> server errors, <b>${errs}</b> refused or failed in all, <b>${r.requests.slow}</b> slower than ${r.requests.slow_threshold_ms / 1000} s${worst ? html`; slowest route at p95: <span class="mono">${worst.route}</span> ${worst.p95_ms} ms` : ''}. ${r.pipeline.runs} runs (${r.pipeline.failed} failed), database ${kb(r.db.bytes)}, Node ${r.app.node}, version <span class="mono">${r.app.commit || 'unknown'}</span>.</p>
+      <p class="sg-help">Counts and timings only: no titles, names, emails, URLs or text. Copy it into a bug report or a tune-up request.${health.push.enabled ? html` It is also pushed weekly to the <span class="mono">${health.push.branch}</span> branch (BYLINE_HEALTH_PUSH=1).` : ''}</p>
+      <pre class="sg-health-json mono" tabindex="0" aria-label="Health report JSON">${JSON.stringify(r, null, 2)}</pre>
+      <div class="sg-actions"><button class="btn btn--secondary btn--sm" type="button" data-act="health-copy">Copy report</button><button class="btn btn--ghost btn--sm" type="button" data-act="health-refresh">Refresh</button></div>`;
+  };
+  const loadHealth = () => api.get('/health/report', { fresh: true }).then(x => { health = x; healthErr = null; }).catch(e => { healthErr = e.message; })
+    .then(() => { const b = el.querySelector('[data-health-body]'); if (b) b.innerHTML = String(healthBody()); });
+  el.addEventListener('toggle', (e) => { if (e.target.matches?.('[data-health]')) { healthOpen = e.target.open; if (healthOpen && !health) loadHealth(); } }, true);
   // After Update / Roll back: wait for the server to go away and come back, then reload the page.
   const waitForRestart = async (msg) => {
     updRestart = msg; paintUpdates();
@@ -762,6 +779,8 @@ export async function render(view, ctx = {}) {
       }, 'Turning off…');
     }
     if (a === 'copy-ollama') await copy(el.querySelector('#ollama-cmd').value);
+    if (a === 'health-copy' && health) await copy(JSON.stringify(health.report, null, 2));
+    if (a === 'health-refresh') await act(btn, loadHealth, 'Refreshing…');
     if (a === 'sug-analyze') await act(btn, () => loadSuggestions(true), 'Checking…');
     if (a === 'sug-apply' || a === 'sug-ignore' || a === 'sug-undo') {
       const verb = { 'sug-apply': 'apply', 'sug-ignore': 'ignore', 'sug-undo': 'undo' }[a];

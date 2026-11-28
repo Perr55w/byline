@@ -70,7 +70,7 @@ async function stageCollect(ctx) {
       }
       run('UPDATE sources SET last_sync_at = ?, last_error = NULL, last_count = ? WHERE id = ?', now(), n, s.id);
     } catch (e) {
-      detail.failed.push({ source: s.name, error: e.message });
+      detail.failed.push({ source: s.name, source_id: s.id, error: e.message });
       run('UPDATE sources SET last_error = ? WHERE id = ?', e.message, s.id);
     }
   }

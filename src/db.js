@@ -219,6 +219,13 @@ export const MIGRATIONS = [
       CREATE TABLE IF NOT EXISTS learn_log (
         id INTEGER PRIMARY KEY, suggestion_id INTEGER, action TEXT NOT NULL, setting TEXT, path_json TEXT,
         before_json TEXT, after_json TEXT, created_at TEXT);`);
+  } },
+  { version: 5, name: 'anonymous health counters (route timings, error classes)', up: (d) => {
+    d.exec(`CREATE TABLE IF NOT EXISTS route_stats (
+        day TEXT NOT NULL, route TEXT NOT NULL, count INTEGER DEFAULT 0, errors INTEGER DEFAULT 0, slow INTEGER DEFAULT 0,
+        total_ms REAL DEFAULT 0, max_ms REAL DEFAULT 0, hist_json TEXT DEFAULT '[]', PRIMARY KEY (day, route));
+      CREATE TABLE IF NOT EXISTS error_stats (
+        day TEXT NOT NULL, route TEXT NOT NULL, class TEXT NOT NULL, count INTEGER DEFAULT 0, PRIMARY KEY (day, route, class));`);
   } }
 ];
 

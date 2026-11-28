@@ -1,8 +1,9 @@
-// System routes: one-click updates, the delivery self-test, and preference-learning suggestions.
+// System routes: one-click updates, the anonymous health report, the delivery self-test, and preference-learning suggestions.
 import * as updater from '../updater.js';
 import { sendTest } from '../delivery.js';
 import { browserOriginAllowed } from '../origin.js';
 import * as learn from '../learn.js';
+import { weeklyReport, pushEnabled, HEALTH_BRANCH } from '../health.js';
 
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 // Updates change the code that runs: the request must come from Byline's own page (an allowed Origin is required,
@@ -22,6 +23,9 @@ export function registerSystem(route) {
   });
   route('POST', '/api/update/apply', async ({ req }) => { requirePage(req); statusCache.v = null; return updater.apply(); });
   route('POST', '/api/update/rollback', async ({ req }) => { requirePage(req); statusCache.v = null; return updater.rollback(); });
+
+  // Anonymous weekly health report (counts and timings only), shown in Settings → Updates with a Copy button.
+  route('GET', '/api/health/report', async () => ({ report: await weeklyReport(), push: { enabled: pushEnabled(), branch: HEALTH_BRANCH } }));
 
   route('POST', '/api/delivery/test', async ({ body }) => {
     const channel = ['email', 'push', 'both'].includes(body?.channel) ? body.channel : 'both';

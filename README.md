@@ -149,6 +149,8 @@ Then add this line:
 **Maintenance**
 - One-click updates in Settings → Updates: checks GitHub every 6 hours, lists new changes in plain English, takes a backup, fast-forwards only, restarts, self-checks, and rolls back by itself (code, plus the database only if migrations ran) when the new version fails its check or crashes twice within 2 minutes. Manual roll back too. A quiet notice on Today when updates are waiting
 - Preference learning, private and local only: Byline compares each approved or published draft with what it generated (opening-line length, total length, emojis, hashtags, call to action, sentence length, words you remove or add), and records visual switches, regenerations, and dismissed or saved stories by topic and source. A weekly deterministic analyzer ($0, no network) suggests a setting only with at least 5 occurrences and 70% consistency over 30 days, with the evidence, the exact change and a confidence. Settings → Suggestions (and a badge on Today) has Apply, Ignore and Undo; nothing is applied automatically and every change is logged. The style profile (hook length, emoji policy, hashtag count, CTA style, sentence length, words to avoid or prefer) is honoured by the templates and the Ollama/Claude prompts, plus a default visual and learned topic/source weights in ranking
+- Anonymous weekly health report in Settings → Updates (p50/p95 per route pattern, errors by route and class, slow requests, pipeline stage durations, feed failures by source id, DB size, Node version, app commit) with a Copy button; optional weekly push to the orphan `health-reports` branch (`BYLINE_HEALTH_PUSH=1`)
+- Weekly code tune-up support: [docs/TUNEUP.md](docs/TUNEUP.md) is the instruction file for a scheduled cloud agent (tests, e2e gates, audit, security review, health report, minimal fixes in a `tuneup/YYYY-Www` PR, never merged), plus a pull request template
 - Brief delivery "Send test" button: one email and/or push right away, with the provider's exact error on failure
 
 **Still pending**
@@ -169,6 +171,7 @@ server.js                 entry point: update boot guard, then src/app.js
 src/app.js                HTTP server + router, sign-in, Origin check, rate limit
 src/updater.js            one-click updates (git fetch / ff-only merge / rollback, self-check)
 src/update-boot.js        start-up guard: crash counting and automatic rollback
+src/health.js             anonymous health counters, weekly report, optional push
 src/learn.js              preference signals, weekly analyzer, suggestions (apply / ignore / undo)
 src/ai/style.js           the learned writing-style profile applied to every generator
 src/db.js                 schema, versioned migrations, FTS index, settings, cache

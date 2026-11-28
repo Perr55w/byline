@@ -152,6 +152,15 @@ How updates work:
 By hand, as before: `git pull --ff-only`, then restart Byline (Windows: `Stop-ScheduledTask Byline; Start-ScheduledTask Byline`).
 The database upgrades itself on start (versioned migrations) and the daily backup covers you.
 
+**Health report.** Settings → Updates → **Health report** shows an anonymous weekly summary: requests and p50/p95
+timings per route pattern, error counts by route and error class, slow requests, run durations per pipeline stage,
+feed failures by source id, database size, Node version and app commit. Counts and timings only: never content,
+titles, names, emails or URLs. **Copy report** puts the JSON on the clipboard for a bug report.
+Optional: `BYLINE_HEALTH_PUSH=1` in `.env` makes Byline commit that JSON once a week as `health/YYYY-Www.json` to a
+separate orphan branch, `health-reports`, and push it with this PC's existing git credentials (`git commit-tree` with a
+temporary index: your working tree, index and `main` are never touched). Off by default. The weekly tune-up agent
+(`docs/TUNEUP.md`) reads the latest one.
+
 Brief delivery has a **Send test** button: it sends one email and/or push right away and shows the provider's exact
 error if it fails (for Gmail, "Application-specific password required" means `SMTP_PASS` must be an app password).
 

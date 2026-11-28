@@ -8,6 +8,7 @@ import { registerCareer } from './routes/career.js';
 import { registerMap } from './routes/map.js';
 import { registerSystem } from './routes/system.js';
 import { afterBoot } from './updater.js';
+import { recordRequest, errorClass, startHealth } from './health.js';
 import { startScheduler } from './scheduler.js';
 import { seedDefaults } from './seed.js';
 import crypto from 'node:crypto';
@@ -28,7 +29,7 @@ const routes = [];
 const route = (method, pattern, handler) => {
   const keys = [];
   const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-  routes.push({ method, re, keys, handler });
+  routes.push({ method, re, keys, handler, label: `${method} ${pattern}` });
 };
 registerContent(route);
 registerDrafts(route);
@@ -189,8 +190,24 @@ async function handleLogin(req, res) {
   res.end(JSON.stringify({ ok: true }));
 }
 
+// Anonymous timing for the weekly health report (src/health.js): the route *pattern*, duration, status and error
+// class of every /api request. Never the path itself, query, body or any content.
+const FIXED_API = new Set(['/api/login', '/api/logout', '/api/calendar.ics', '/api/health']);
+function timeRequest(req, res, pathname) {
+  const t0 = process.hrtime.bigint();
+  res.on('finish', () => {
+    let label = res.__route;
+    if (!label) {
+      const r = routes.find(x => x.method === req.method && x.re.test(pathname));
+      label = r ? r.label : FIXED_API.has(pathname) ? `${req.method} ${pathname}` : `${req.method} unmatched`;
+    }
+    recordRequest(label, Number(process.hrtime.bigint() - t0) / 1e6, res.statusCode, res.__errClass || (res.statusCode >= 400 ? `HTTP ${res.statusCode}` : null));
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
+  if (url.pathname.startsWith('/api/')) timeRequest(req, res, url.pathname);
   try {
     if (url.pathname === '/api/calendar.ics') {
       if (url.searchParams.get('token') !== icsToken()) { res.writeHead(403); return res.end('Invalid calendar token'); }
@@ -230,6 +247,7 @@ const server = http.createServer(async (req, res) => {
         if (r.method !== req.method) continue;
         const m = url.pathname.match(r.re);
         if (!m) continue;
+        res.__route = r.label;
         const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
         const body = guardSettingsBody(url.pathname, ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ? await readBody(req) : {});
         const out = redactSettings(url.pathname, await r.handler({ params, query: Object.fromEntries(url.searchParams), body, req, res }));
@@ -249,6 +267,7 @@ const server = http.createServer(async (req, res) => {
     if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(PUBLIC, 'index.html');
     return sendFile(res, file);
   } catch (e) {
+    res.__errClass = errorClass(e, e.status || 500);
     if (!e.status) console.error(e);
     res.writeHead(e.status || 500, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: e.message }));
@@ -258,6 +277,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`Byline running at http://${HOST}:${PORT}`);
   startScheduler();
+  startHealth();
   // After a one-click update: self-check, then confirm it or roll it back (src/updater.js, src/update-boot.js).
   afterBoot({ port: PORT, host: HOST }).then(r => { if (r.action !== 'none') console.log(`[update] ${r.action}`); }).catch(e => console.error('[update] self-check error:', e.message));
 });

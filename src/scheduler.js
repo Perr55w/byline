@@ -9,6 +9,7 @@ import { sendDueOutreach } from './outreach.js';
 import { dailyBackup } from './backup.js';
 import { backgroundCheck } from './updater.js';
 import { weeklyAnalysis } from './learn.js';
+import { weeklyHealthPush } from './health.js';
 
 const RETRY_MINUTES = 10, MAX_ATTEMPTS = 3;
 export const FIRST_TICK_MS = 5000;
@@ -42,7 +43,8 @@ export async function tick({ now = new Date() } = {}) {
   catch (e) { console.warn('[scheduler] backup', e.message); }
   await sendDueOutreach().catch(e => console.warn('[scheduler] outreach', e.message));
   try { const l = weeklyAnalysis(); if (l?.created) console.log(`[scheduler] ${l.created} new writing suggestion(s) in Settings`); } catch (e) { console.warn('[scheduler] learn', e.message); }
-  backgroundCheck().catch(() => {}); // update check, at most every 6 hours (not awaited: a slow network never delays the run)
+  backgroundCheck().catch(() => {});
+  weeklyHealthPush().catch(() => {}); // only with BYLINE_HEALTH_PUSH=1; once a week // update check, at most every 6 hours (not awaited: a slow network never delays the run)
   const d = scheduleDue({ now });
   if (!d.due) return d;
   try {
