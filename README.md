@@ -138,6 +138,12 @@ Then add this line:
 - `X_BEARER_TOKEN`: X recent-search sources.
 - `LINKEDIN_ACCESS_TOKEN` and `LINKEDIN_AUTHOR_URN`: direct text posting to LinkedIn.
 
+**Tag skill proofs (optional, off by default)**
+- Set `BYLINE_TAG_URL` (Tag on this computer, for example `http://127.0.0.1:8765`) and `BYLINE_TAG_TOKEN` (Tag's `TAG_CONTRACT_TOKEN`, 32 or more characters) in `.env`. With either unset, nothing runs and nothing shows.
+- Byline reads only Tag's `GET /passion/v1/facts` (bearer token, 5-second timeout, 2 MB cap, Tag's `next` cursor passed back as is), every 30 minutes on the scheduler, or when you press **Check Tag now**. It keeps only `skill.cold_pass` and `skill.mastered`, with the fact id, kind, date and topic slug; scores, attempts and notes are dropped.
+- Career → Experiences → **From Tag (verified)** lists them ("Cold check passed · sql-window-functions · Dec 4"). **Use as experience** adds a private experience ("Verified in practice: passed a cold check on SQL window functions (Dec 4, 2026)") and marks the proof Used; you decide whether it becomes public OK.
+- The proofs stay in Byline's database and are never part of Byline's own `/passion/v1` answers.
+
 **v1 back end (hardening and hosting)**
 - Cross-site request (Origin) check, settings allow-list, SSRF guard on every fetched URL, 25 MB body cap, a general rate limit, read-only story GETs
 - Remote access needs `BYLINE_PASSWORD` (any proxy, LAN or non-local Host); works behind `tailscale serve` with a Secure cookie
@@ -177,7 +183,8 @@ src/ai/style.js           the learned writing-style profile applied to every gen
 src/db.js                 schema, versioned migrations, FTS index, settings, cache
 src/net.js                SSRF guard for fetched URLs (safeFetch)
 src/backup.js             VACUUM INTO backups (daily, keep 7)
-src/scheduler.js          daily run with catch-up, backups, outreach sends
+src/scheduler.js          daily run with catch-up, backups, outreach sends, Tag skill-proof polling
+src/tagproofs.js          optional reader for Tag's verified skills (cold checks passed, topics mastered)
 src/pipeline.js           daily stages, clustering, ranking, intake
 src/editorial.js          editorial / affiliation checks
 src/visual.js             charts and cards (SVG)

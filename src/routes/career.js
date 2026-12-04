@@ -6,6 +6,7 @@ import { termHits, sentences, truncate, hashString } from '../text.js';
 import { generateVisual } from '../visual.js';
 import { smtpConfigured } from '../smtp.js';
 import { recordSent, sendOutreachNow, outreachHash } from '../outreach.js';
+import { proofsView, checkTag, useProof } from '../tagproofs.js';
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
@@ -63,6 +64,10 @@ export function registerCareer(route) {
   route('POST', '/api/experiences', ({ body }) => { run('INSERT INTO experiences(text, public_ok, created_at) VALUES(?,?,?)', body.text, body.public_ok ? 1 : 0, now()); return all('SELECT * FROM experiences ORDER BY id DESC'); });
   route('PATCH', '/api/experiences/:id', ({ params, body }) => { if ('text' in body) run('UPDATE experiences SET text = ? WHERE id = ?', body.text, params.id); if ('public_ok' in body) run('UPDATE experiences SET public_ok = ? WHERE id = ?', body.public_ok ? 1 : 0, params.id); return { ok: true }; });
   route('DELETE', '/api/experiences/:id', ({ params }) => { run('DELETE FROM experiences WHERE id = ?', params.id); return { ok: true }; });
+  // Verified skills from Tag (src/tagproofs.js): listed under Experiences, off unless BYLINE_TAG_URL and BYLINE_TAG_TOKEN are set.
+  route('GET', '/api/tag/proofs', () => proofsView());
+  route('POST', '/api/tag/check', async () => { await checkTag(); return proofsView(); });
+  route('POST', '/api/tag/proofs/:id/use', ({ params }) => useProof(params.id));
 
   // ----- skill radar -----
   route('GET', '/api/career/radar', () => {

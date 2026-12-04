@@ -13,7 +13,7 @@
 import { api } from '../api.js';
 import { html, raw, on, act, toast, modal, confirmBox, strikeOut, status, channelLabel, icon, useStyle, topicPills, threshold } from '../ui.js';
 import { enterItems, reduced } from '../motion.js';
-import { plural, isDemoText, stripDemo, demoTag, dayLabel, afterSwap } from './people.js';
+import { plural, isDemoText, stripDemo, demoTag, dayLabel, afterSwap, whenLabel } from './people.js';
 
 const TABS = [['radar', 'Skill radar'], ['collections', 'Collections'], ['projects', 'Projects'], ['weekly', 'Weekly recap'], ['experiences', 'Experiences']];
 const GROUPS = ['AI product management', 'Business analysis', 'Data analytics'];
@@ -408,7 +408,7 @@ async function weekly(pane, again, { weekly: w0 }) {
 
 // ---------------------------------------------------------------- experiences
 async function experiences(pane, again) {
-  const list = await api.get('/experiences');
+  const [list, tag] = await Promise.all([api.get('/experiences'), api.get('/tag/proofs').catch(() => ({ enabled: false, proofs: [] }))]);
   pane.innerHTML = String(html`
   <div class="cr-cols">
     <section class="tile tile--static cr-card" aria-labelledby="cr-x1">
@@ -430,7 +430,8 @@ async function experiences(pane, again) {
         <div class="cr-end"><button class="btn btn--primary" type="submit">Add</button></div>
       </form>
     </section>
-  </div>`);
+  </div>
+  ${tag.enabled ? tagProofs(tag) : ''}`);
   pane.querySelector('#xf').addEventListener('submit', async (e) => {
     e.preventDefault();
     await act(e.submitter, async () => { await api.post('/experiences', { text: e.target.text.value, public_ok: e.target.public_ok.checked }); toast('Experience added', 'ok'); again(); });
@@ -441,6 +442,33 @@ async function experiences(pane, again) {
   });
   on(pane, 'click', '[data-save]', (e, b) => act(b, async () => { const row = b.closest('[data-exp]'); await api.patch(`/experiences/${row.dataset.exp}`, { text: row.querySelector('[data-text]').value }); toast('Saved', 'ok'); }));
   on(pane, 'click', '[data-del]', (e, b) => { const row = b.closest('[data-exp]'); const id = row.dataset.exp; strikeOut(row, { message: 'Experience deleted.', commit: () => api.del(`/experiences/${id}`) }); });
+  on(pane, 'click', '[data-tag-check]', (e, b) => act(b, async () => {
+    const v = await api.post('/tag/check', {});
+    toast(v.status?.ok ? (v.status.added ? `${plural(v.status.added, 'new proof')} from Tag` : 'Tag checked: nothing new') : (v.status?.error || 'Tag check failed'), v.status?.ok ? 'ok' : 'err');
+    again();
+  }));
+  on(pane, 'click', '[data-tag-use]', (e, b) => act(b, async () => {
+    await api.post(`/tag/proofs/${encodeURIComponent(b.dataset.tagUse)}/use`, {});
+    toast('Added as a private experience. Mark it public OK when you are ready.', 'ok');
+    again();
+  }));
+}
+
+// Verified skills from Tag (off unless BYLINE_TAG_URL and BYLINE_TAG_TOKEN are set): a cold check passed or a topic
+// mastered. "Use as experience" adds a private experience with neutral wording; the owner decides what goes public.
+function tagProofs(tag) {
+  const st = tag.status;
+  const checked = st?.checked_at ? `Last checked ${whenLabel(st.checked_at)}` : 'Not checked yet';
+  return html`<section class="tile tile--static cr-card cr-tag" aria-labelledby="cr-x3">
+    <div class="section-head"><h2 class="t-h2" id="cr-x3">From Tag (verified)</h2>
+      <span class="cluster"><span class="section-meta">${checked}</span><button class="btn btn--sm" data-tag-check>Check Tag now</button></span></div>
+    ${tag.error || (st && !st.ok) ? html`<p class="cr-note cr-tag-err" role="status">${tag.error || st.error}</p>` : ''}
+    <p class="cr-note">Skills Tag has verified: a cold check passed or a topic mastered. Using one adds a private experience; nothing is public until you mark it.</p>
+    ${tag.proofs.length ? html`<ul class="cr-exps cr-tag-list">${tag.proofs.map(p => html`<li data-proof="${p.fact_id}">
+      <span class="cr-tag-label">${p.label}</span>
+      ${p.used ? html`<span class="tag tag--ok">Used</span>` : html`<button class="btn btn--sm" data-tag-use="${p.fact_id}">Use as experience</button>`}
+    </li>`)}</ul>` : html`<div class="empty"><h3>No verified skills yet.</h3><p>Pass a cold check or master a topic in Tag and it shows up here.</p></div>`}
+  </section>`;
 }
 
 const PANES = { radar, collections, projects, weekly, experiences };

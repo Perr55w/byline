@@ -226,6 +226,12 @@ export const MIGRATIONS = [
         total_ms REAL DEFAULT 0, max_ms REAL DEFAULT 0, hist_json TEXT DEFAULT '[]', PRIMARY KEY (day, route));
       CREATE TABLE IF NOT EXISTS error_stats (
         day TEXT NOT NULL, route TEXT NOT NULL, class TEXT NOT NULL, count INTEGER DEFAULT 0, PRIMARY KEY (day, route, class));`);
+  } },
+  // Verified skills read from Tag's contract (src/tagproofs.js). Local only: never part of Byline's own contract facts.
+  { version: 6, name: 'skill proofs from Tag (cold checks passed, topics mastered)', up: (d) => {
+    d.exec(`CREATE TABLE IF NOT EXISTS skill_proofs (
+        fact_id TEXT PRIMARY KEY, kind TEXT NOT NULL, topic TEXT NOT NULL, at TEXT NOT NULL, seen_at TEXT NOT NULL,
+        used_experience_id INTEGER NULL);`);
   } }
 ];
 
