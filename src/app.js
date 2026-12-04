@@ -13,6 +13,7 @@ import { startScheduler } from './scheduler.js';
 import { seedDefaults } from './seed.js';
 import crypto from 'node:crypto';
 import { icsFeed, icsToken } from './ics.js';
+import { handlePassion } from './passion.js';
 import * as totp from './totp.js';
 import { originAllowed, first } from './origin.js';
 
@@ -209,6 +210,8 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   if (url.pathname.startsWith('/api/')) timeRequest(req, res, url.pathname);
   try {
+    // Passion contract v1 (src/passion.js): its own bearer token, loopback and Host checks, ahead of every other route.
+    if (handlePassion(req, res, url, { port: PORT })) return;
     if (url.pathname === '/api/calendar.ics') {
       if (url.searchParams.get('token') !== icsToken()) { res.writeHead(403); return res.end('Invalid calendar token'); }
       res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8' });
