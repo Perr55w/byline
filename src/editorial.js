@@ -47,7 +47,7 @@ export function checkDraft({ draft, story, articles = [], claims = [], notes = [
       if (FIRST_PERSON_CLAIM.test(sent)) {
         const low = sent.toLowerCase();
         const supported = [...publicNotes, ...approvedExp].some(n => jaccard(tokens(n), tokens(low)) > 0.3 || n.includes(low.slice(0, 40)));
-        if (!supported) flags.push(flag(s, sent, 'first_person', 'First-person experience that is not in your notes or approved experiences.', [], 'Rephrase as a hypothesis (“I would test…”) or add the experience in Settings → Experiences and mark it public.'));
+        if (!supported) flags.push(flag(s, sent, 'first_person', 'First-person experience that is not in your notes or approved experiences.', [], 'Rephrase as a hypothesis (“I would test…”) or add the experience in Career → Experiences and mark it public.'));
       }
       if (INSIDER.test(sent)) flags.push(flag(s, sent, 'affiliation', 'Wording could imply insider knowledge.', [], 'Cite the public source instead.'));
       for (const c of companyNames) {

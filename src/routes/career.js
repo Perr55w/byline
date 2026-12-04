@@ -1,4 +1,4 @@
-import { all, get, run, now, hydrate, parse, getSettings } from '../db.js';
+import { all, get, run, now, hydrate, parse, getSettings, tx } from '../db.js';
 import { loadStory, loadExperiences, createDraft } from '../store.js';
 import { getProvider } from '../ai/index.js';
 import { draftContext } from './drafts.js';
@@ -6,7 +6,7 @@ import { termHits, sentences, truncate, hashString } from '../text.js';
 import { generateVisual } from '../visual.js';
 import { smtpConfigured } from '../smtp.js';
 import { recordSent, sendOutreachNow, outreachHash } from '../outreach.js';
-import { proofsView, checkTag, useProof } from '../tagproofs.js';
+import { proofsView, checkTagNow, useProof } from '../tagproofs.js';
 
 const bad = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
@@ -26,7 +26,7 @@ function outreachFlags(o, contact) {
     flags.push({ type: 'referral', message: 'Reads like a referral request. Keep mentorship and referral asks separate.' });
   if (/\b(I|we)\s+(built|led|shipped|launched|worked on|managed)\b/i.test(body)) {
     const exp = loadExperiences().filter(e => e.public_ok).map(e => e.text.toLowerCase());
-    if (!exp.length) flags.push({ type: 'work_claim', message: 'Claims work you have done; add it under Settings → Experiences (marked public) first.' });
+    if (!exp.length) flags.push({ type: 'work_claim', message: 'Claims work you have done; add it under Career → Experiences (marked public) first.' });
   }
   const roleWords = body.match(/\b(as (a|the) [A-Z]?[a-z]+( [A-Z]?[a-z]+){0,3} at [A-Z][\w& ]+)/);
   if (roleWords && contact.role && !roleWords[0].toLowerCase().includes(contact.role.toLowerCase().split(' ')[0]))
@@ -63,10 +63,12 @@ export function registerCareer(route) {
   route('GET', '/api/experiences', () => all('SELECT * FROM experiences ORDER BY id DESC'));
   route('POST', '/api/experiences', ({ body }) => { run('INSERT INTO experiences(text, public_ok, created_at) VALUES(?,?,?)', body.text, body.public_ok ? 1 : 0, now()); return all('SELECT * FROM experiences ORDER BY id DESC'); });
   route('PATCH', '/api/experiences/:id', ({ params, body }) => { if ('text' in body) run('UPDATE experiences SET text = ? WHERE id = ?', body.text, params.id); if ('public_ok' in body) run('UPDATE experiences SET public_ok = ? WHERE id = ?', body.public_ok ? 1 : 0, params.id); return { ok: true }; });
-  route('DELETE', '/api/experiences/:id', ({ params }) => { run('DELETE FROM experiences WHERE id = ?', params.id); return { ok: true }; });
+  // experiences.id has no AUTOINCREMENT, so SQLite can hand a deleted id to the next experience: unlink any Tag proof
+  // that pointed at it in the same transaction, or an unrelated experience would show that proof as Used.
+  route('DELETE', '/api/experiences/:id', ({ params }) => { tx(() => { run('DELETE FROM experiences WHERE id = ?', params.id); run('UPDATE skill_proofs SET used_experience_id = NULL WHERE used_experience_id = ?', params.id); }); return { ok: true }; });
   // Verified skills from Tag (src/tagproofs.js): listed under Experiences, off unless BYLINE_TAG_URL and BYLINE_TAG_TOKEN are set.
   route('GET', '/api/tag/proofs', () => proofsView());
-  route('POST', '/api/tag/check', async () => { await checkTag(); return proofsView(); });
+  route('POST', '/api/tag/check', async () => { await checkTagNow(); return proofsView(); });
   route('POST', '/api/tag/proofs/:id/use', ({ params }) => useProof(params.id));
 
   // ----- skill radar -----

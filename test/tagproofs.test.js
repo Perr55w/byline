@@ -46,6 +46,7 @@ let tagServer, tagUrl;
 before(async () => {
   tagServer = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
+    if (fake.mode === 'slow') { setTimeout(() => { fake.mode = 'ok'; tagServer.emit('request', req, res); }, 300); return; } // answered once, after a delay
     fake.requests.push({ path: u.pathname, since: u.searchParams.get('since'), auth: req.headers.authorization, method: req.method });
     if (fake.mode === 'hang') return; // never answers: the client's timeout must fire
     if (fake.mode === 'html') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<!doctype html><p>not json</p>'); }
@@ -56,7 +57,7 @@ before(async () => {
     const sinceDay = since ? since.replace(/^c1\./, '') : null;
     const items = sinceDay ? fake.facts.filter(f => f.at >= sinceDay) : fake.facts;
     const { page, next } = pageFacts(items, Number(u.searchParams.get('limit')) || fake.limit, sinceDay);
-    const body = { facts: page, ...(next ? { next } : {}) };
+    const body = { facts: page, ...(next ? { next: fake.mode === 'c2' ? next.replace(/^c1\./, 'c2.') : next } : {}) };
     res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body));
   }).listen(0, '127.0.0.1');
   await new Promise(r => tagServer.once('listening', r));
@@ -295,6 +296,93 @@ test("Byline's /passion/v1 output is unchanged: skill proofs never become Byline
   const s = passion.summary({ date: '2026-12-04' });
   assert.deepEqual(validate('summary', s), { ok: true });
   assert.doesNotMatch(JSON.stringify([f, s]), /skill|demo-|Verified in practice/);
+});
+
+test('fix 1: deleting an experience unlinks its proof, so a reused experience id never shows as Used', async () => {
+  reset();
+  await T.checkTag({ env: env() });
+  const fid = 'skill.cold_pass:11';
+  const { experience_id } = call('POST /api/tag/proofs/:id/use', { id: fid }, {});
+  call('DELETE /api/experiences/:id', { id: experience_id });
+  assert.equal(db.get('SELECT used_experience_id FROM skill_proofs WHERE fact_id = ?', fid).used_experience_id, null, 'the link is cleared with the delete');
+  call('POST /api/experiences', {}, { text: 'Demo: a hand-written experience', public_ok: false });
+  const hand = db.get('SELECT id FROM experiences ORDER BY id DESC LIMIT 1').id;
+  assert.equal(hand, experience_id, 'SQLite reused the id (the case this guards)');
+  const row = T.proofsView({ env: env() }).proofs.find(p => p.fact_id === fid);
+  assert.equal(row.used, false);
+  assert.equal(row.experience_id, null);
+});
+
+test('fix 2: a next cursor of an unknown version is refused before anything is stored', async () => {
+  reset();
+  db.setSetting('tag_cursor', 'c1.2026-11-01');
+  fake.mode = 'c2';
+  const r = await T.checkTag({ env: env(), limit: 1 });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /unknown cursor version/i);
+  assert.match(db.getSettings().tag_status.error, /unknown cursor version/i);
+  assert.equal(db.getSettings().tag_cursor, 'c1.2026-11-01', 'the cursor stays where it was');
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM skill_proofs').n, 0, 'nothing from that page is stored');
+});
+
+test('fix 3: "Check Tag now" during a scheduler poll joins it instead of starting a second check', async () => {
+  reset();
+  const saved = { u: process.env.BYLINE_TAG_URL, t: process.env.BYLINE_TAG_TOKEN };
+  try {
+    Object.assign(process.env, env());
+    fake.facts = FACTS.slice(0, 1); // one page, so a check is one request
+    fake.mode = 'slow';
+    const poll = T.checkTagIfDue({ env: env() });
+    await new Promise(r => setTimeout(r, 50));
+    const click = call('POST /api/tag/check');
+    const [a, v] = await Promise.all([poll, click]);
+    assert.equal(a.ok, true);
+    assert.equal(v.status.ok, true);
+    assert.equal(fake.requests.length, 1, 'one check, one request');
+    assert.equal(typeof T.checkTagNow, 'function');
+  } finally {
+    if (saved.u === undefined) delete process.env.BYLINE_TAG_URL; else process.env.BYLINE_TAG_URL = saved.u;
+    if (saved.t === undefined) delete process.env.BYLINE_TAG_TOKEN; else process.env.BYLINE_TAG_TOKEN = saved.t;
+  }
+});
+
+test('fix 4: the list shows one mastered row per topic (stored rows untouched); cold passes are never merged', async () => {
+  reset();
+  const ins = (id, kind, topic, at) => db.run('INSERT INTO skill_proofs(fact_id, kind, topic, at, seen_at) VALUES(?,?,?,?,?)', id, kind, topic, at, '2026-12-04T15:00:00.000Z');
+  ins('skill.mastered:demo-gizmo-pivots:current', 'skill.mastered', 'demo-gizmo-pivots', '2026-12-03');
+  ins('skill.mastered:demo-gizmo-pivots:21', 'skill.mastered', 'demo-gizmo-pivots', '2026-11-20');
+  ins('skill.mastered:demo-gizmo-pivots:30', 'skill.mastered', 'demo-gizmo-pivots', '2026-11-29');
+  ins('skill.mastered:demo-widget-joins:current', 'skill.mastered', 'demo-widget-joins', '2026-12-01');
+  ins('skill.cold_pass:40', 'skill.cold_pass', 'demo-gizmo-pivots', '2026-11-25');
+  ins('skill.cold_pass:41', 'skill.cold_pass', 'demo-gizmo-pivots', '2026-11-26');
+  const before = JSON.stringify(db.all('SELECT * FROM skill_proofs ORDER BY fact_id'));
+  let v = T.proofsView({ env: env() });
+  const ids = v.proofs.map(p => p.fact_id);
+  assert.deepEqual(ids.filter(i => i.startsWith('skill.mastered:demo-gizmo-pivots')), ['skill.mastered:demo-gizmo-pivots:30'], 'attempt-id row over :current, newest at first');
+  assert.ok(ids.includes('skill.mastered:demo-widget-joins:current'), 'a lone :current row still shows');
+  assert.equal(ids.filter(i => i.startsWith('skill.cold_pass')).length, 2, 'cold passes are not merged');
+  // a used member (not the shown one) makes the group Used, and Use on the shown row never makes a second experience
+  const { experience_id } = call('POST /api/tag/proofs/:id/use', { id: 'skill.mastered:demo-gizmo-pivots:current' }, {});
+  v = T.proofsView({ env: env() });
+  const shown = v.proofs.find(p => p.fact_id === 'skill.mastered:demo-gizmo-pivots:30');
+  assert.equal(shown.used, true);
+  assert.equal(shown.experience_id, experience_id);
+  assert.equal(call('POST /api/tag/proofs/:id/use', { id: shown.fact_id }, {}).experience_id, experience_id);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM experiences').n, 1);
+  // Use on a fresh group acts on the shown row
+  call('DELETE /api/experiences/:id', { id: experience_id });
+  const out = call('POST /api/tag/proofs/:id/use', { id: 'skill.mastered:demo-gizmo-pivots:30' }, {});
+  assert.equal(db.get('SELECT used_experience_id FROM skill_proofs WHERE fact_id = ?', 'skill.mastered:demo-gizmo-pivots:30').used_experience_id, out.experience_id);
+  assert.match(db.get('SELECT text FROM experiences WHERE id = ?', out.experience_id).text, /Nov 29, 2026/);
+  // stored rows: same set, same values apart from the link columns
+  const strip = (j) => JSON.parse(j).map(({ used_experience_id, ...r }) => r);
+  assert.deepEqual(strip(JSON.stringify(db.all('SELECT * FROM skill_proofs ORDER BY fact_id'))), strip(before));
+});
+
+test('fix 5: the first-person hints point at Career → Experiences', () => {
+  const src = fs.readFileSync(new URL('../src/editorial.js', import.meta.url), 'utf8') + fs.readFileSync(new URL('../src/routes/career.js', import.meta.url), 'utf8');
+  assert.ok(!src.includes('Settings → Experiences'), 'no hint points at Settings → Experiences');
+  assert.ok(fs.readFileSync(new URL('../src/editorial.js', import.meta.url), 'utf8').includes('Career → Experiences'));
 });
 
 test('migration v6 creates skill_proofs once and is recorded', () => {

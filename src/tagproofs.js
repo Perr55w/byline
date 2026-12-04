@@ -102,6 +102,8 @@ export async function checkTag({ env = process.env, now: at = new Date(), timeou
       pages++;
       if (!body || typeof body !== 'object' || Array.isArray(body) || !Array.isArray(body.facts)) throw failure("Tag's reply was not contract JSON (no facts list).");
       if (body.next !== undefined && (typeof body.next !== 'string' || !body.next || body.next.length > 200)) throw failure("Tag's reply had an unusable next cursor.");
+      // Only Tag's v1 cursor (c1.YYYY-MM-DD) is understood: refuse anything else before storing the page.
+      if (body.next !== undefined && !isCursor(body.next)) throw failure(`Tag sent an unknown cursor version (${body.next.slice(0, 12)}): update Byline to read this Tag.`);
       received += body.facts.length;
       const keep = body.facts.map(keepFact).filter(Boolean);
       kept += keep.length;
@@ -133,13 +135,18 @@ export async function checkTag({ env = process.env, now: at = new Date(), timeou
 }
 
 let inFlight = null;
+/** Run a check now, or join the one already running (a "Check Tag now" click during a scheduler poll). */
+export function checkTagNow(opts = {}) {
+  if (inFlight) return inFlight;
+  inFlight = checkTag(opts).finally(() => { inFlight = null; });
+  return inFlight;
+}
 /** For the scheduler: run checkTag when Tag is configured and the last check is POLL_MINUTES or more old; else null. */
 export async function checkTagIfDue({ env = process.env, now: at = new Date(), ...opts } = {}) {
   if (!tagConfig(env) || inFlight) return null;
   const last = Date.parse(getSettings().tag_status?.checked_at || '');
   if (Number.isFinite(last) && at.getTime() - last < POLL_MINUTES * 60e3) return null;
-  inFlight = checkTag({ env, now: at, ...opts });
-  try { return await inFlight; } finally { inFlight = null; }
+  return checkTagNow({ env, now: at, ...opts });
 }
 
 // ----- wording -----
@@ -170,13 +177,36 @@ export function experienceText(p) {
 // ----- the Experiences list -----
 const usedJoin = `SELECT p.*, e.id AS exp_id FROM skill_proofs p LEFT JOIN experiences e ON e.id = p.used_experience_id`;
 
+// Tag can re-issue a topic's mastered fact (`skill.mastered:<topic>:current` from a fallback, later
+// `skill.mastered:<topic>:<attempt id>` from the replay). The list shows one mastered row per topic: an attempt-id row
+// over `:current`, then the newest `at`. The group is Used when any member is. Stored rows are never merged or
+// rewritten, and cold passes (one per qualifying check) are never grouped.
+const isFallback = (p) => p.fact_id.endsWith(':current');
+function shownRows(rows) {
+  const groups = new Map(), out = [];
+  for (const p of rows) {
+    if (p.kind !== 'skill.mastered') { out.push({ shown: p, used: p.exp_id ?? null }); continue; }
+    let g = groups.get(p.topic);
+    if (!g) { g = { members: [] }; groups.set(p.topic, g); out.push(g); }
+    g.members.push(p);
+  }
+  return out.map(g => {
+    if (!g.members) return g;
+    const best = [...g.members].sort((a, b) => (isFallback(a) - isFallback(b)) || (a.at < b.at ? 1 : a.at > b.at ? -1 : 0) || (a.fact_id < b.fact_id ? 1 : -1))[0];
+    return { shown: best, used: best.exp_id ?? g.members.find(m => m.exp_id != null)?.exp_id ?? null };
+  });
+}
+const groupUsed = (p) => p.kind !== 'skill.mastered' ? null
+  : get('SELECT e.id FROM skill_proofs p JOIN experiences e ON e.id = p.used_experience_id WHERE p.kind = ? AND p.topic = ? ORDER BY p.at DESC LIMIT 1', p.kind, p.topic)?.id ?? null;
+
 /** What the "From Tag (verified)" list shows. Nothing (enabled: false) when Tag is not configured. */
 export function proofsView({ env = process.env } = {}) {
   const cfg = tagConfig(env);
   if (!cfg) return { enabled: false, proofs: [] };
   const today = todayIn(getSettings().timezone || 'UTC');
-  const proofs = all(`${usedJoin} ORDER BY p.at DESC, p.fact_id DESC`).map(p => ({
-    fact_id: p.fact_id, kind: p.kind, topic: p.topic, at: p.at, label: proofLabel(p, { today }), used: p.exp_id != null, experience_id: p.exp_id ?? null }));
+  const proofs = shownRows(all(`${usedJoin} ORDER BY p.at DESC, p.fact_id DESC`))
+    .map(({ shown: p, used }) => ({ fact_id: p.fact_id, kind: p.kind, topic: p.topic, at: p.at, label: proofLabel(p, { today }), used: used != null, experience_id: used }))
+    .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.fact_id < b.fact_id ? 1 : -1));
   return { enabled: true, status: getSettings().tag_status || null, proofs, ...(cfg.error ? { error: cfg.error } : {}) };
 }
 
@@ -185,6 +215,8 @@ export function useProof(factId) {
   const p = get(`${usedJoin} WHERE p.fact_id = ?`, String(factId));
   if (!p) throw Object.assign(new Error('Proof not found'), { status: 404 });
   if (p.exp_id != null) return { experience_id: p.exp_id, created: false };
+  const sibling = groupUsed(p); // another fact for the same mastered topic is already an experience
+  if (sibling != null) return { experience_id: sibling, created: false };
   return tx(() => {
     const id = Number(run('INSERT INTO experiences(text, public_ok, created_at) VALUES(?, 0, ?)', experienceText(p), now()).lastInsertRowid);
     run('UPDATE skill_proofs SET used_experience_id = ? WHERE fact_id = ?', id, p.fact_id);
