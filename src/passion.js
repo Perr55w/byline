@@ -64,7 +64,7 @@ export function handlePassion(req, res, url, { port }) {
     const query = Object.fromEntries(url.searchParams);
     const base = publicBase(port);
     if (url.pathname === `${PREFIX}/manifest`) send(res, 200, manifest(base));
-    else if (url.pathname === `${PREFIX}/summary`) send(res, 200, summary(query, base));
+    else if (url.pathname === `${PREFIX}/summary`) send(res, 200, summary(query));
     else if (url.pathname === `${PREFIX}/facts`) send(res, 200, facts(query));
     else send(res, 404, { error: 'Not found' });
   } catch (e) {
@@ -94,7 +94,10 @@ const validTz = (tz) => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz 
 // Pace → contract level, the hub's status rule: ahead ≥ 1.05, on track 0.95–1.05, behind 0.80–0.95, at risk < 0.80.
 const level = (pace) => pace >= 1.05 ? 'ahead' : pace >= 0.95 ? 'on_track' : pace >= 0.80 ? 'behind' : 'at_risk';
 
-export function summary(query, base) {
+// Links are relative to Byline's own address; the hub resolves them against the module URL it was given
+// (an absolute localhost link was dropped by the hub when it reached Byline as 127.0.0.1 or over Tailscale).
+export function summary(query) {
+  const base = '';
   const s = getSettings();
   const tz = validTz(s.timezone || 'UTC');
   const date = query.date ?? localYmd(new Date().toISOString(), tz);
@@ -172,10 +175,10 @@ export function facts(query) {
     const at = toAt(r.published_at);
     if (at) out.push({ id: `byline:post:${r.id}`, kind: 'post.published', at, channel: String(r.channel || 'linkedin') });
   }
-  // One fact per message sent; never the recipient, channel detail or text, and nothing sent to a do-not-contact person.
+  // One fact per message sent (value 1, no unit: the hub's allow-list keeps only id/kind/at/value); never the recipient, channel detail or text, and nothing sent to a do-not-contact person.
   for (const r of q("SELECT o.id, o.sent_at FROM outreach o JOIN contacts c ON c.id = o.contact_id WHERE o.status = 'sent' AND o.sent_at IS NOT NULL AND c.dnc = 0")) {
     const at = toAt(r.sent_at);
-    if (at) out.push({ id: `byline:outreach:${r.id}`, kind: 'outreach.sent', at, value: 1, unit: 'messages' });
+    if (at) out.push({ id: `byline:outreach:${r.id}`, kind: 'outreach.sent', at, value: 1 });
   }
   const keyed = out.map(f => ({ f, ms: Date.parse(f.at) })).filter(x => x.ms > sinceMs)
     .sort((a, b) => a.ms - b.ms || (a.f.id < b.f.id ? -1 : a.f.id > b.f.id ? 1 : 0));

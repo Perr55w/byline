@@ -144,7 +144,8 @@ test('summary validates and reports drafts, posting rhythm, follow-ups and outre
   const risk = r.data.risks.find(x => x.id === 'posting-rhythm');
   assert.ok(risk, 'one post on two past posting days is a slip');
   assert.equal(risk.level, 'at_risk');
-  for (const t of r.data.tiles) assert.ok(!t.href || t.href.includes('#/'), t.href);
+  for (const t of r.data.tiles) assert.ok(!t.href || t.href.startsWith('/#/'), t.href); // relative: the hub resolves it
+  for (const d of r.data.due) assert.ok(!d.href || d.href.startsWith('/#/'), d.href);
   // 12-hour copy: no 24-hour clock times anywhere in the text.
   assert.doesNotMatch(JSON.stringify([r.data.tiles, r.data.due, r.data.risks]), /\b([01]\d|2[0-3]):[0-5]\d\b/);
   // On track: the Monday post covers Monday, so Tuesday has no risk.
@@ -165,8 +166,8 @@ test('facts validate, carry only date/platform/count, and page with since/next',
   assert.deepEqual(posts.map(f => f.at), ['2026-11-18', '2026-11-30T15:00:00.000Z']);
   assert.ok(posts.every(f => f.channel === 'linkedin'));
   assert.equal(sends.length, 3, 'three sends to the contact who can be contacted; none to the do-not-contact person');
-  assert.ok(sends.every(f => f.value === 1 && f.unit === 'messages'));
-  for (const f of r.data.facts) assert.deepEqual(Object.keys(f).sort(), f.kind === 'post.published' ? ['at', 'channel', 'id', 'kind'] : ['at', 'id', 'kind', 'unit', 'value']);
+  assert.ok(sends.every(f => f.value === 1 && !('unit' in f)));
+  for (const f of r.data.facts) assert.deepEqual(Object.keys(f).sort(), f.kind === 'post.published' ? ['at', 'channel', 'id', 'kind'] : ['at', 'id', 'kind', 'value']);
   const order = r.data.facts.map(f => Date.parse(f.at));
   assert.deepEqual(order, [...order].sort((a, b) => a - b), 'oldest first');
   assert.ok(r.data.next, 'next is always returned');
