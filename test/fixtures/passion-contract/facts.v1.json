@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://passion.local/contract/v1/facts.v1.json",
+  "title": "Passion module facts v1",
+  "description": "GET /passion/v1/facts?since=ISO. Append-only, typed evidence. Facts are evidence, never opinions: kinds starting with opinion. or rubric. are rejected, and AI-scored judgments are never facts. Facts may carry extra evidence fields (test, topic, channel, verified, ...). The response object may carry unknown top-level properties beside facts and next (forward compatible).",
+  "type": "object",
+  "required": ["facts"],
+  "additionalProperties": true,
+  "properties": {
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "at"],
+        "additionalProperties": true,
+        "properties": {
+          "id": { "type": "string", "pattern": "\\S" },
+          "kind": { "type": "string", "pattern": "^(?!opinion\\.|rubric\\.)[a-z]+(\\.[a-z0-9_]+)+$" },
+          "value": { "type": ["number", "string", "boolean"] },
+          "unit": { "type": "string" },
+          "at": {
+            "type": "string",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])(T([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d(\\.\\d+)?)?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d))?$"
+          }
+        }
+      }
+    },
+    "next": { "type": "string" }
+  }
+}

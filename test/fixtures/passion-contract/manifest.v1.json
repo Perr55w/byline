@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://passion.local/contract/v1/manifest.v1.json",
+  "title": "Passion module manifest v1",
+  "description": "GET /passion/v1/manifest. Who the module is and which areas it serves.",
+  "type": "object",
+  "required": ["module", "version", "title", "url", "areas", "contract"],
+  "additionalProperties": false,
+  "properties": {
+    "module": { "type": "string", "enum": ["kaizen", "byline", "tag"] },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+([-+][0-9A-Za-z.-]+)?$" },
+    "title": { "type": "string", "pattern": "\\S" },
+    "url": { "type": "string", "pattern": "\\S" },
+    "areas": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["physical", "reading", "essays", "career", "technical", "challenges", "builds"]
+      }
+    },
+    "contract": { "const": "1" }
+  }
+}

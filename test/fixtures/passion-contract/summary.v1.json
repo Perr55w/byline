@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://passion.local/contract/v1/summary.v1.json",
+  "title": "Passion module summary v1",
+  "description": "GET /passion/v1/summary?date=YYYY-MM-DD. Headline numbers for the hub's Today screen.",
+  "type": "object",
+  "required": ["asOf", "tiles", "due", "risks"],
+  "additionalProperties": false,
+  "properties": {
+    "asOf": {
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d(\\.\\d+)?)?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$"
+    },
+    "tiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "value"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "value": { "type": ["number", "string"] },
+          "of": { "type": "number", "minimum": 0 },
+          "href": { "type": "string" }
+        }
+      }
+    },
+    "weekly": {
+      "type": "object",
+      "required": ["target", "done", "unit"],
+      "additionalProperties": false,
+      "properties": {
+        "target": { "type": "number", "minimum": 0 },
+        "done": { "type": "number", "minimum": 0 },
+        "unit": { "type": "string" }
+      }
+    },
+    "due": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "date"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "date": { "type": "string", "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$" },
+          "href": { "type": "string" }
+        }
+      }
+    },
+    "risks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "level", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "level": { "type": "string", "enum": ["ahead", "on_track", "behind", "at_risk"] },
+          "text": { "type": "string" }
+        }
+      }
+    }
+  }
+}
